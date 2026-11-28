@@ -174,7 +174,7 @@ def title_pat(title, extra=""):
 GEN = lambda: r"== The Pub ==.*N\) New post.*" + PROMPT      # thread list
 POST = lambda: r"== The Pub ==.*Reply.*" + PROMPT           # open post (R) Reply)
 BOARDS = r"== Public boards ==.*Q\) Back.*" + PROMPT
-PRIVB = r"== Private boards ==.*K\) New private board.*" + PROMPT
+PRIVB = r"== Private boards ==.*K\) New board.*" + PROMPT
 MAILM = r"== Mail ==.*" + PROMPT
 BH = r"== Boards ==.*Q\) Back.*" + PROMPT       # Boards: Public / Private
 FAME = r"== Fame & Glory ==.*Q\) Back.*" + PROMPT

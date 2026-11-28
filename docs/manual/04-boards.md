@@ -19,6 +19,8 @@ Reading and writing:
 - You can edit and delete your own posts. Sysops and the owner of a private
   board can also delete a post with every reply below it (type THREAD).
 - # jumps to a post by its number inside a thread.
+- A * marks a board or thread with posts you have not read. R in the
+  board list marks every board read, also at your next login.
 - A shows the colour original of an ANSI ad from fsxNet. It is drawn for
   80 columns; the post text is the readable version on a narrow screen.
 - Colour codes from other BBS programs, like |14 for yellow (pipe codes),

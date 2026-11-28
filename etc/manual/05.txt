@@ -6,6 +6,8 @@ callers. Each message is at most 140 characters, so make them count.
 - N writes a greeting. Type one line and press Enter. An empty line
   cancels.
 - Space shows the next page of older messages.
+- R marks the Wall read: the new-greetings count at login starts from
+  then.
 - It is public. Anyone logged in can read it.
 
 It is the quickest way to say you were here. For longer talk use Boards,

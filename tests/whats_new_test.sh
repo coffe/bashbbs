@@ -82,6 +82,13 @@ check "login: nothing moved or marked read (same files and sizes)" eq "$(snapsho
 check "login: unread stays 2 in new/" eq "$(ls "$home/Maildir/new" | wc -l)" 2
 check "login: baseline is now this login" test "$(sed -n 's/^login=//p' "$home/.bashbbs-seen")" -gt "$T0"
 
+# 3b. R) All read: boards= and wall= raise their own count's baseline and survive the login.
+printf 'login=%s\nboards=%s\nwall=%s\n' "$T0" "$((T0 + 1000))" "$((T0 + 1000))" > "$home/.bashbbs-seen"
+welcome "" "$root/allread.txt"
+check "all read: 0 new posts" grep -qx '  0 new posts on Public boards' "$root/allread.txt"
+check "all read: 0 new greetings" grep -qx '  0 new greetings on the Wall' "$root/allread.txt"
+check "all read: boards= and wall= kept" eq "$(grep -c '^boards=\|^wall=' "$home/.bashbbs-seen")" 2
+
 # 4. Navigation keys: B, P, W, G and M/Enter (main menu). Anything else goes to main.
 printf 'login=%s\n' "$T0" > "$home/.bashbbs-seen"
 welcome "b" "$root/nav-b.txt";   check "key B opens Public boards" grep -qx 'NAV=boards' "$root/nav-b.txt"

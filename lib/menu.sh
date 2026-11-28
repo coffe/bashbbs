@@ -24,6 +24,8 @@ sendmail=/usr/sbin/sendmail
 # Tests set it with BASHBBS_SEEN_PREV.
 SEEN_PREV=""
 [[ -n ${BASHBBS_TEST:-} ]] && SEEN_PREV=${BASHBBS_SEEN_PREV:-}
+# Boards count as new from the later of SEEN_PREV and boards= in ~/.bashbbs-seen (R) All read).
+BOARDS_SINCE=$SEEN_PREV
 
 # Strip control characters (ESC, CR, BEL, ...) from text shown to the user.
 safe() { LC_ALL=C.UTF-8 sed 's/[[:cntrl:]]//g'; }
@@ -1175,7 +1177,7 @@ unread_refresh() {
 # board_threads pipeline per board, about five forks each on a Pi Zero. The rules are the
 # same as visible_posts + board_threads (tests/unread_marks_test.sh compares the two).
 unread_boards() {
-    awk -F'\t' -v since="$SEEN_PREV" -v me="${me:-}" -v marks="$READ_FILE" '
+    awk -F'\t' -v since="$BOARDS_SINCE" -v me="${me:-}" -v marks="$READ_FILE" '
         function hdr(line) { sub(/\r$/, "", line); return substr(line, index(line, ":") + 2) }
         function scan(   i, j, k, m, step, th) {
             # visible_posts: active posts plus their ancestors.
@@ -1227,6 +1229,22 @@ unread_boards() {
         END { if (n) scan() }'
 }
 
+# Set <key>=<epoch now> in ~/.bashbbs-seen, keeping the other lines (login=, boards=, wall=).
+seen_set() { # seen_set <key>: prints the epoch
+    local f=$HOME/.bashbbs-seen now rest
+    now=$(date +%s)
+    rest=$(grep -v "^$1=" "$f" 2>/dev/null)
+    printf '%s\n' ${rest:+"$rest"} "$1=$now" > "$f" 2>/dev/null || true
+    printf '%s' "$now"
+}
+
+# R) All read: every post on every board counts as read, now and at later logins.
+boards_all_read() {
+    read_confirm "Mark all boards read? [y/N] " || return 0
+    BOARDS_SINCE=$(seen_set boards)
+    UNREAD_STALE=1
+}
+
 # Boards: Public boards and Private boards. Key B jumps straight to Public boards.
 boards_home() {
     UNREAD_STALE=1
@@ -1237,14 +1255,15 @@ boards_home() {
         menu_item 1 "Public boards" "" "$( (( UNREAD_PUB )) && echo '*')"
         menu_item 2 "Private boards" "" "$( (( UNREAD_PRIV )) && echo '*')"
         echo
-        keyline "Q) Back"
-        menu_key "> " "12Qq" "1-2: pick a section
-Q: back
+        keyline "R) All read   Q) Back"
+        menu_key "> " "12RrQq" "1-2: pick a section
+R: mark all boards read   Q: back
 B M P W: jump   G: log out" || return
         nav_key "$MKEY" && return
         case $MKEY in
             1) board_menu public ;;
             2) board_menu private ;;
+            [Rr]) boards_all_read ;;
             [Qq]) return ;;
         esac
         [[ -n $nav_req ]] && return
@@ -1281,18 +1300,19 @@ board_menu() { # board_menu [public|private|fido]
         echo
         if [[ $kind == private ]]; then
             (( ${#boards[@]} )) || echo "You are not in any private boards yet."
-            keyline "K) New private board   Q) Back"
+            keyline "K) New board  R) All read  Q) Back"
         else
-            keyline "Q) Back"
+            keyline "R) All read   Q) Back"
         fi
-        menu_key "> " "$([[ $kind == private ]] && echo Kk)$( (( ${#fido[@]} )) && echo Ee)Qq$(digit_keys "${#boards[@]}")" \
+        menu_key "> " "$([[ $kind == private ]] && echo Kk)$( (( ${#fido[@]} )) && echo Ee)RrQq$(digit_keys "${#boards[@]}")" \
 "Number: open a board
-$([[ $kind == private ]] && echo 'K: new private board   ')$( (( ${#fido[@]} )) && echo 'E: echo areas   ')Q: back
+$([[ $kind == private ]] && echo 'K: new board   ')$( (( ${#fido[@]} )) && echo 'E: echo areas   ')R: all read   Q: back
 B M P W: jump   G: log out" || return
         nav_key "$MKEY" && return
         case $MKEY in
             [Qq]) return ;;
             [Kk]) new_private_board; continue ;;
+            [Rr]) boards_all_read; continue ;;
             [Ee]) board_menu fido; UNREAD_STALE=1; [[ -n $nav_req ]] && return; continue ;;
             [1-9]) read_num "${#boards[@]}" || continue ;;
             *) continue ;;
@@ -1651,7 +1671,7 @@ board_view() {
         # Measured here, not inside the pipe below: there stdin is not the terminal and
         # term_width would fall back to 76 columns.
         wrapw=$(( $(term_width) - 5 ))
-        mapfile -t rows < <(board_threads "$board" "$SEEN_PREV")
+        mapfile -t rows < <(board_threads "$board" "$BOARDS_SINCE")
         pins_first "$board"
         roots=() counts=() news=()
         local i=0 subject row suffix rest line cnt isnew pv
@@ -1738,7 +1758,7 @@ B M P W: jump   G: log out" || return
 thread_view() { # thread_view <board> <root-file>
     local rid rc
     rid=$(post_hdr "$2" Msgid)
-    TV_TH=$SEEN_PREV TV_MAX=""
+    TV_TH=$BOARDS_SINCE TV_MAX=""
     if [[ $rid =~ $READ_ID_RE ]]; then
         local m
         m=$(read_mark "$1" "$rid")
@@ -1752,7 +1772,7 @@ thread_view() { # thread_view <board> <root-file>
 _thread_view() {
     local board=$1 root=$2 f i k=0 n rc id p pid at date author width head ep
     local -a files=() ids=()
-    mapfile -t files < <(board_threads "$board" "$SEEN_PREV" "$root")
+    mapfile -t files < <(board_threads "$board" "$BOARDS_SINCE" "$root")
     n=${#files[@]}
     (( n )) || return 0
     for f in "${files[@]}"; do hdr_read "$f"; ids+=("${HDR[Msgid]-}"); done
@@ -4672,14 +4692,15 @@ wall_menu() {
             echo
         fi
         echo "Page $((page + 1)) of $pages"
-        paint_bar "[Space] Next  N) Write  Q) Back  [?]"; echo
-        menu_key "> " "NnQq " "N: write a greeting
+        paint_bar "[Space] Next N) Write R) Read Q) Back"; echo
+        menu_key "> " "NnRrQq " "N: write a greeting   R: mark read
 [Space]: next page   Q: back
 B M P W: jump   G: log out" || { nav_req=quit; return; }
         nav_key "$MKEY" && return
         case $MKEY in
             [Qq]) return ;;
             [Nn]) wall_write ;;
+            [Rr]) read_confirm "Mark the Wall read? [y/N] " && seen_set wall >/dev/null ;;
             ' ') page=$(( (page + 1) % pages )) ;;
         esac
         [[ -n $nav_req ]] && return
@@ -5376,7 +5397,14 @@ welcome_screen() {
     prev=$(sed -n 's/^login=//p' "$seen" 2>/dev/null | head -n 1)
     [[ $prev =~ ^[0-9]+$ ]] || prev=""
     SEEN_PREV=$prev   # the thread list marks posts newer than this
-    printf 'login=%s\n' "$(date +%s)" > "$seen" 2>/dev/null || true
+    # boards= and wall= (R) All read) raise the baseline for their own counts.
+    local bfloor wfloor wprev=$prev
+    bfloor=$(sed -n 's/^boards=//p' "$seen" 2>/dev/null | head -n 1)
+    wfloor=$(sed -n 's/^wall=//p' "$seen" 2>/dev/null | head -n 1)
+    BOARDS_SINCE=$prev
+    [[ -n $prev && $bfloor =~ ^[0-9]+$ ]] && (( bfloor > prev )) && BOARDS_SINCE=$bfloor
+    [[ -n $prev && $wfloor =~ ^[0-9]+$ ]] && (( wfloor > prev )) && wprev=$wfloor
+    seen_set login >/dev/null
     local callno; callno=$(caller_number)
     caller_queue
     feature_on welcome || { nav_req=main; return; }
@@ -5390,9 +5418,9 @@ welcome_screen() {
             echo "Last login: $(local_time "@$prev")"
             echo
             echo "  $(count_text "$(mail_unread)" "unread private message" "unread private messages")"
-            echo "  $(count_text "$(new_board_posts "$prev")" "new post" "new posts") on Public boards"
-            ! feature_on fido || echo "  $(count_text "$(new_board_posts "$prev" fido)" "new post" "new posts") on fsxNet"
-            ! feature_on wall || echo "  $(count_text "$(new_wall_greetings "$prev")" "new greeting" "new greetings") on the Wall"
+            echo "  $(count_text "$(new_board_posts "$BOARDS_SINCE")" "new post" "new posts") on Public boards"
+            ! feature_on fido || echo "  $(count_text "$(new_board_posts "$BOARDS_SINCE" fido)" "new post" "new posts") on fsxNet"
+            ! feature_on wall || echo "  $(count_text "$(new_wall_greetings "$wprev")" "new greeting" "new greetings") on the Wall"
         else
             echo "First visit. Welcome to BashBBS."
             echo
