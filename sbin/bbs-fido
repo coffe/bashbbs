@@ -538,7 +538,8 @@ def packets_of(path, conf):
 
 def cmd_toss(conf, min_age=MIN_AGE):
     for e in sorted(os.scandir(conf["inbound"]), key=lambda e: e.name):
-        if not e.is_file(follow_symlinks=False) or time.time() - e.stat(follow_symlinks=False).st_mtime < min_age:
+        # a future mtime (binkd keeps the hub's file time, sometimes hours ahead) is not a fresh file
+        if not e.is_file(follow_symlinks=False) or 0 <= time.time() - e.stat(follow_symlinks=False).st_mtime < min_age:
             continue
         try:
             msgs = packets_of(e.path, conf)

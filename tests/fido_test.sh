@@ -165,6 +165,12 @@ check "zip member tossed, area case-insensitive" test "$(msgs A fsx_gen)" = 3
 check "latin author from utf-8" bash -c "grep -q '^Author: Zoë@fsx' '$top'/A/boards/fsx_gen/*.msg"
 check "no .tmp files left" test -z "$(find "$top/A/boards" -name '.tmp*')"
 
+# --- future mtime (hub's file time ahead of ours): tossed, not left as fresh
+mk pkt "$top/future.pkt" 21:1/100 secret "FSX_GEN|x|s|21:1/100 77|||UTF-8 4"; cp "$top/future.pkt" "$top/A/in/future.pkt"
+touch -d '+10 hours' "$top/A/in/future.pkt"
+run A toss
+check "future mtime packet tossed" test ! -e "$top/A/in/future.pkt" -a -n "$(find "$top/A/state/fido/done" -name '*future.pkt')"
+
 # --- scan skips marked, deleted, @fsx, foreign-node posts
 setup C 21:9/999 21:1/100 hostc
 post C fsx_gen 33333333-3333-4333-8333-333333333333 x hostc 2026-11-18T07:00:00Z "marked" t "Fido-Msgid: 21:9/999 33333333\n"
