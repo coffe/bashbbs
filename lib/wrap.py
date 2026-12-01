@@ -14,7 +14,6 @@ empty lines are kept as they are.
 Only a line wider than WIDTH is broken, at its spaces. Used where the
 author's line breaks matter (board posts, mail).
 """
-import re
 import sys
 import unicodedata
 
@@ -83,11 +82,16 @@ def wrap_paragraph(words, width):
     return lines
 
 
+def words_of(line):
+    """The words of a line, split at runs of spaces and tabs (no re: it is slow to import)."""
+    return [w for w in line.replace("\t", " ").split(" ") if w]
+
+
 def wrap(text, width):
     """Wrap text to width visual columns. Returns a list of lines."""
     out, para = [], []
     for line in text.splitlines():
-        words = [w for w in re.split(r"[ \t]+", line) if w]
+        words = words_of(line)
         if words:
             para.extend(words)
         else:
@@ -107,7 +111,7 @@ def wrap_keep_lines(text, width):
         if vwidth(line) <= width:
             out.append(line)
         else:
-            out.extend(wrap_paragraph([w for w in re.split(r"[ \t]+", line) if w], width))
+            out.extend(wrap_paragraph(words_of(line), width))
     return out
 
 
