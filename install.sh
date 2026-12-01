@@ -45,6 +45,7 @@ install -m 0644 "$src/lib/xfer.sh" /usr/local/lib/bashbbs/xfer.sh
 install -m 0644 "$src/lib/features.sh" /usr/local/lib/bashbbs/features.sh
 install -m 0644 "$src/lib/diz.py" /usr/local/lib/bashbbs/diz.py
 install -m 0644 "$src/lib/cp437.py" /usr/local/lib/bashbbs/cp437.py
+install -m 0644 "$src/lib/fse.py" /usr/local/lib/bashbbs/fse.py
 install -m 0644 "$src/lib/ansirender.py" /usr/local/lib/bashbbs/ansirender.py
 install -m 0755 "$src/bin/bbs-shell" /usr/local/sbin/bbs-shell
 install -m 0755 "$src/sbin/bbs-provision" /usr/local/sbin/bbs-provision
@@ -84,6 +85,9 @@ keep_or_note "$src/lib/news-categories.conf" /usr/local/lib/bashbbs/news-categor
 install -m 0755 "$src/lib/wrap.py" /usr/local/lib/bashbbs/wrap.py
 install -m 0755 "$src/lib/mailexport.py" /usr/local/lib/bashbbs/mailexport.py
 install -m 0755 "$src/lib/news.sh" /usr/local/lib/bashbbs/news.sh
+# Users cannot write __pycache__ here: compile now, or every import compiles again
+# (slow on a Pi Zero). Only modules: a script run by path is never cached.
+python3 -m compileall -q /usr/local/lib/bashbbs >/dev/null || echo "compileall failed: python libs run uncompiled" >&2
 # SSH keys: validator (run by users and root), root handler, shared root code.
 install -m 0755 "$src/sbin/bbs-keycheck" /usr/local/sbin/bbs-keycheck
 install -m 0755 "$src/sbin/bbs-keys-apply" /usr/local/sbin/bbs-keys-apply

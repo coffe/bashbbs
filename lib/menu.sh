@@ -1970,8 +1970,7 @@ Q: cancel the edit" local || return
     done
     [[ $MKEY == [Qq] ]] && return
     if [[ $MKEY == [Nn] ]]; then
-        echo "Write text. End with a single dot (.)."
-        body=$(read_body)
+        body=$(read_body) || return
     else
         body=$(sed '1,/^$/d' "$f")
     fi
@@ -2004,9 +2003,21 @@ delete_post() { # delete_post <board> <file>
     pause
 }
 
-# Text lines up to a line with only a dot, at most 200 lines. Used by compose and edit.
-read_body() {
-    local line count=0
+# The text of a post on stdout, at most 200 lines. Used by compose and edit.
+# On a terminal: the full-screen editor lib/fse.py, starting with the post to quote
+# as "> " lines (the reply goes between them); fails when it is cancelled. Otherwise
+# lines up to a line with only a dot, after the quote (quote_lines) and a blank line.
+read_body() { # read_body [post to quote]
+    local line count=0 fse=${BBS_FSE:-$LIB/fse.py} color=
+    if [[ -t 0 && -t 2 && -r $fse ]]; then
+        (( COLOR )) && color=--color
+        # Imported, not run by path, so the compiled module in __pycache__ is used.
+        python3 -I -S -c 'import sys; sys.path.insert(0, sys.argv[1]); import fse; sys.exit(fse.main(sys.argv[2:]))' \
+            "${fse%/*}" ${1:+--quote "$1"} $color | safe
+        return "${PIPESTATUS[0]}"
+    fi
+    [[ -n ${1:-} ]] && { quote_lines "$1"; echo; }
+    echo "Write text. End with a single dot (.)." >&2
     while rline line "" raw; do
         [[ -n $RLINE_LONG ]] && continue
         [[ $line == . ]] && break
@@ -2014,6 +2025,7 @@ read_body() {
         (( count > 200 )) && break
         printf '%s\n' "$line" | safe
     done
+    return 0
 }
 
 # Reply to post <file>: Parent is that post's Msgid, the subject starts as "Re: <subject>"
@@ -2038,7 +2050,7 @@ empty_post() { echo "Empty - no text! Nothing sent, the void thanks you for your
 # into boards/. Users cannot write into boards/ themselves.
 # A reply passes a default subject and the post to quote; Enter keeps the subject.
 compose() { # compose <board> <parent> [default subject] [post to quote]
-    local board=$1 parent=$2 defsub=${3:-} quote=${4:-} subject tmp ql="" body left=""
+    local board=$1 parent=$2 defsub=${3:-} quote=${4:-} subject tmp body left=""
     if is_fido "$board" && left=$(echo_left) && (( left == 0 )); then
         echo "You have used today's $ECHO_DAY_MAX echo posts."
         echo "New ones at 00:00 UTC."
@@ -2055,18 +2067,19 @@ compose() { # compose <board> <parent> [default subject] [post to quote]
     if [[ -n $quote ]]; then
         read_key "Quote? [Y/n] " || return
         echo
-        [[ $MKEY == [Nn] ]] || ql=$(quote_lines "$quote")
+        [[ $MKEY == [Nn] ]] && quote=""
     fi
-    echo "Write text. End with a single dot (.)."
-    body=$(read_body)
-    [[ -n ${body//[[:space:]]/} ]] || { empty_post; return; }
+    body=$(read_body "$quote") || { echo "Cancelled, nothing sent."; pause; return; }
+    # Only quote lines is no post either.
+    grep -qv -e '^>' -e '^[[:space:]]*$' <<< "$body" || { empty_post; return; }
+    # bbs-publish drops a post file over 16384 bytes without a word.
+    (( $(printf '%s\n' "$body" | wc -c) <= 16000 )) || { echo "Too long (16000 bytes at most), nothing sent."; pause; return; }
     tmp=$(mktemp "$BBS_ROOT/queue/incoming/.tmp.XXXXXX") || return
     {
         printf 'Board: %s\n' "$board"
         printf 'Subject: %s\n' "$subject"
         [[ -n $parent ]] && printf 'Parent: %s\n' "$parent"
         printf '\n'
-        [[ -n $ql ]] && printf '%s\n\n' "$ql"
         printf '%s\n' "$body"
     } > "$tmp"
     mv -f "$tmp" "$BBS_ROOT/queue/incoming/$(date +%s)-$(cat /proc/sys/kernel/random/uuid).post"

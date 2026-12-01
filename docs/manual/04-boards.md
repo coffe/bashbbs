@@ -15,7 +15,12 @@ as private among users, not as a vault.
 
 Reading and writing:
 - Pick a board by number, then a thread by number.
-- A new thread asks for a subject, then the text. End it with a single .
+- A new thread asks for a subject, then the text, in a full-screen editor:
+  arrow keys move around, a line with only a single . saves (so does
+  Ctrl-Z), Ctrl-C or Esc opens a menu (Save, Abort, Continue), Ctrl-Y
+  deletes a line. A reply starts with the whole
+  post quoted as "> " lines: delete what you do not answer and write your
+  answers between the lines. Without a terminal, end the text with a single .
 - You can edit and delete your own posts. Sysops and the owner of a private
   board can also delete a post with every reply below it (type THREAD).
 - # jumps to a post by its number inside a thread.
