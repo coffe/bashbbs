@@ -60,6 +60,12 @@ sudo ./install.sh
 It installs the scripts under `/usr/local/lib/bashbbs` and `/usr/local/sbin`, and
 creates `/srv/bashbbs`.
 
+**First sysop.** `sudo ./install.sh --sysop NAME KEYFILE` also creates the account
+`bbs-NAME` with that public key (through `bbs-provision`), lists `NAME` in
+`/srv/bashbbs/sysops` and switches the `sysop` feature on, so the Sysop menu shows at the
+first login. A re-run with the same option keeps the account, its keys and the feature
+switch as they are.
+
 **Dependencies.** The installer checks for the packages it needs and lists the
 missing ones. Required: `python3`, `util-linux` (flock), `systemd`, `openssh-server`.
 Optional: `postfix` (private messages), `lighttpd` (web part), `fail2ban` with
@@ -180,6 +186,9 @@ BashBBS is free software under the [GNU General Public License v3.0 or later](LI
   `--install-deps` apt branch ran and installed every package. Not yet tested: the
   newsstatus account (not provisioned, see above) and the PM read view as a second user.
   The fail2ban jail cannot run on the dev host, so it is checked only on the test card.
+- **A fresh install on Raspbian 12 bookworm (Pi 2, armv7l) is tested (2026-12-01).** Every
+  BashBBS file, unit and account was removed first, the OS was kept. `install.sh --sysop`
+  exits 0 and is idempotent; the sysop logs in, sees the Sysop menu and can post.
 - Version 1.2 is released (Wall). Version 1.3 (private messages, English UI) is
   built on branch `bashbbs-1.3-pm` and is not rolled out.
 - There are no TODO or FIXME comments in the code.

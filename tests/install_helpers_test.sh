@@ -91,5 +91,14 @@ check "features: every template name present" bash -c 'for k in $(grep -oE "^[a-
 cp "$root/features2" "$root/features3"; features_merge "$tmpl" "$root/features2" 2>/dev/null
 check "features: second run changes nothing" cmp -s "$root/features2" "$root/features3"
 
+# sysop_add: a missing file is made, a listed name is not added twice, another name is appended.
+sysop_add coffe "$root/sysops"
+sysop_add coffe "$root/sysops"
+sysop_add kitty "$root/sysops"
+check "sysops: one line per name" diff <(printf 'coffe\nkitty\n') "$root/sysops"
+# A name that is a prefix of a listed one is still added (whole-line match).
+sysop_add kit "$root/sysops"
+check "sysops: whole-line match" grep -qx kit "$root/sysops"
+
 echo "install_helpers_test: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

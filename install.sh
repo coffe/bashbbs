@@ -1,20 +1,27 @@
 #!/bin/bash
 # Install BashBBS on this host. Run as root from the checkout directory.
-# Usage: sudo ./install.sh [--install-deps]
-#   --install-deps  apt-get installs the missing Debian packages. Without it, the
-#                   installer only lists them. A normal re-run never installs packages.
+# Usage: sudo ./install.sh [--install-deps] [--sysop NAME KEYFILE]
+#   --install-deps        apt-get installs the missing Debian packages. Without it, the
+#                         installer only lists them. A normal re-run never installs packages.
+#   --sysop NAME KEYFILE  creates the account bbs-NAME with that public key (bbs-provision)
+#                         unless it exists, and lists NAME in /srv/bashbbs/sysops.
+#                         A new account also switches the sysop feature on.
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo "run as root" >&2; exit 1; }
 src=$(dirname "$(readlink -f "$0")")
 source "$src/lib/install-helpers.sh"
 
-install_deps=no
-for arg in "$@"; do
-    case $arg in
-        --install-deps) install_deps=yes ;;
-        *) echo "usage: install.sh [--install-deps]" >&2; exit 2 ;;
+usage() { echo "usage: install.sh [--install-deps] [--sysop NAME KEYFILE]" >&2; exit 2; }
+install_deps=no sysop="" sysop_key=""
+while (( $# )); do
+    case $1 in
+        --install-deps) install_deps=yes; shift ;;
+        --sysop) (( $# >= 3 )) || usage; sysop=$2 sysop_key=$3; shift 3 ;;
+        *) usage ;;
     esac
 done
+# Checked before anything is installed; bbs-provision checks the key itself.
+[[ -z $sysop || ( $sysop =~ ^[a-z][a-z0-9]{2,8}$ && -f $sysop_key ) ]] || { echo "--sysop: bad name or missing key file" >&2; exit 2; }
 
 # Required packages stop the install. Optional ones skip their part, which is reported below.
 req=$(bashbbs_missing_deps required)
@@ -252,4 +259,14 @@ else
     echo "WARNING: Postfix not installed. Private messages cannot be delivered." >&2
 fi
 [[ -x /usr/sbin/sendmail ]] || echo "WARNING: /usr/sbin/sendmail not found. Private messages cannot be sent." >&2
+
+# First sysop. A re-run keeps the existing account and its keys.
+if [[ -n $sysop ]]; then
+    # A new sysop also gets the Sysop menu (every feature starts off); a re-run keeps the switch as set.
+    if ! id "bbs-$sysop" >/dev/null 2>&1; then
+        /usr/local/sbin/bbs-provision "$sysop" "$sysop_key"
+        sed -i 's/^sysop=off$/sysop=on/' /srv/bashbbs/features
+    fi
+    sysop_add "$sysop" /srv/bashbbs/sysops
+fi
 echo "installed"

@@ -94,3 +94,8 @@ features_merge() { # features_merge <template> <target>
         if [[ $line == '# '* ]]; then prev=$line; else prev=""; fi
     done < "$1"
 }
+
+# Lists a name in the sysops file (one name per line, no bbs- prefix) unless it is there.
+sysop_add() { # sysop_add <name> <sysops file>
+    grep -qxF -- "$1" "$2" 2>/dev/null || printf '%s\n' "$1" >> "$2"
+}
