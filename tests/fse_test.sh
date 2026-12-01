@@ -23,6 +23,11 @@ printf 'Subject: x\n\nPara one.\n\nPara two…\n--- NE BBS\n * Origin: NE (21:3/
 check "selftest" python3 -I -S "$fse" --selftest
 
 # Cursor starts below the quote; up 4 lines is "> Para one.", End, Enter, answer, save.
+# Only quotes: save says why and stays; Ctrl-C A then cancels.
+drive --step 'alone: Save=>\x1a' --step 'of your own=>\x03a' -- \
+    sh -c 'python3 -I -S "$1" --quote "$2" > "$3"; echo "rc=$?" >> "$3"' x "$fse" "$root/q.msg" "$root/out5"
+check "no save with only quotes" eq "$(cat "$root/out5")" "rc=1"
+
 drive --step 'alone: Save=>\x1b[A\x1b[A\x1b[A\x1b[A\x1b[F\rAnswer\x7f\x7fer one\x1a' -- \
     sh -c 'python3 -I -S "$1" --quote "$2" > "$3"; echo "rc=$?" >> "$3"' x "$fse" "$root/q.msg" "$root/out1"
 check "reply between quoted lines" eq "$(cat "$root/out1")" $'> Para one.\nAnswer one\n\n> Para two…\nrc=0'
@@ -32,9 +37,9 @@ drive --step 'alone: Save=>text\x03a' -- \
     sh -c 'python3 -I -S "$1" > "$2"; echo "rc=$?" >> "$2"' x "$fse" "$root/out2"
 check "Ctrl-C A cancels" eq "$(cat "$root/out2")" "rc=1"
 
-drive --step 'alone: Save=>\x1a' -- \
+drive --step 'alone: Save=>\x1aok\x1a' -- \
     sh -c 'BBS_CHARSET=cp437 python3 -I -S "$1" --quote "$2" > "$3"; echo "rc=$?" >> "$3"' x "$fse" "$root/q.msg" "$root/out3"
-check "cp437 keeps … in the text" eq "$(cat "$root/out3")" $'> Para one.\n\n> Para two…\nrc=0'
+check "cp437 keeps … in the text" eq "$(cat "$root/out3")" $'> Para one.\n\n> Para two…\n\nok\nrc=0'
 
 drive --step 'alone: Save=>Hi\r.\r' -- env BBS_ROOT="$root" HOME="$root/home" BASHBBS_TEST=1 \
     BASHBBS_TEST_ID=bbs-fsetest BBS_FSE="$fse" bash --norc -c \

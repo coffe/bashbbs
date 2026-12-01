@@ -180,7 +180,7 @@ class Editor:
         if self.menu:
             self.menu = False
             k = k.lower() if len(k) == 1 else k
-            return {"s": "save", "a": "abort"}.get(k)
+            return self.save() if k == "s" else {"a": "abort"}.get(k)
         goal = self.goal
         self.goal = None
         s = self.lines[self.y]
@@ -212,18 +212,26 @@ class Editor:
         elif k in ("\r", "\n"):
             if s.strip() == ".":
                 self.kill_line()
-                return "save"
+                return self.save()
             self.enter()
         elif k == "\x19":
             self.kill_line()
         elif k == "\x1a":
-            return "save"
+            return self.save()
         elif k in ("esc", "\x03"):
             self.menu = True
         elif k == "\t":
             self.insert(" ")
         elif len(k) == 1 and k >= " " and k != "\x7f" and not 0x80 <= ord(k) < 0xa0:
             self.insert(k)
+        return None
+
+    def save(self):
+        """'save', or None and a note when there is no own text: compose throws away a post
+        with only quote lines, so stay here instead of losing what was typed on them."""
+        if any(s.strip() and not s.startswith(">") for s in self.lines):
+            return "save"
+        self.note = "Nothing of your own to save (lines with > are quotes). ^C A aborts."
         return None
 
     def text(self):
@@ -445,6 +453,13 @@ def _selftest():
     e = Editor(["hi", ""], 10, 40)
     e.key("down"), e.key(".")
     assert e.key("\r") == "save" and e.text() == "hi\n", e.lines
+    # no save with only quote lines or nothing: stay, say why
+    e = Editor(["> q", ""], 10, 40)
+    assert e.key("\x1a") is None and e.note and e.key("\x03") is None and e.key("s") is None
+    e.key("up"), e.key("end"), e.key("x")
+    assert e.key("\x1a") is None and e.lines[0] == "> qx"
+    e.key("down"), e.key("y")
+    assert e.key("\x1a") == "save"
     # keys split over reads
     assert parse("\x1b[", 0) is None and parse("\x1b[A", 0) == ("up", 3)
     assert parse("\x1b[6~", 0) == ("pgdn", 4) and parse("\x1bOH", 0) == ("home", 3)
