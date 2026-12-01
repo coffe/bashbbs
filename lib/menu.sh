@@ -1921,7 +1921,7 @@ ${hint#*$'\n'}"; fi
         [Aa]) view_ansi "$ansi"; return 2 ;;
         [Mm]) local LC_ALL=C.UTF-8
               [[ $fsubj == Re:* ]] || fsubj="Re: $fsubj"
-              mail_write "$fmail" "${fsubj:0:60}" "$fmsg"; return 2 ;;
+              mail_write "$fmail" "${fsubj:0:60}" "$fmsg" "$f"; return 2 ;;
         [Bb]) book_save "${fmail%@*}" "${fmail##*@}"; return 2 ;;
     esac
     return 0
@@ -2003,19 +2003,25 @@ delete_post() { # delete_post <board> <file>
     pause
 }
 
+# The full-screen editor lib/fse.py, when stdin and stderr are a terminal: the text on
+# stdout, starting with the message to quote as "> " lines (the reply goes between
+# them). Save refuses a text over max bytes. Fails when cancelled. fse_ok first.
+fse_ok() { [[ -t 0 && -t 2 && -r ${BBS_FSE:-$LIB/fse.py} ]]; }
+fse_edit() { # fse_edit <max bytes> [message to quote]
+    local fse=${BBS_FSE:-$LIB/fse.py} color=
+    (( COLOR )) && color=--color
+    # Imported, not run by path, so the compiled module in __pycache__ is used.
+    python3 -I -S -c 'import sys; sys.path.insert(0, sys.argv[1]); import fse; sys.exit(fse.main(sys.argv[2:]))' \
+        "${fse%/*}" --max-bytes "$1" ${2:+--quote "$2"} $color | safe
+    return "${PIPESTATUS[0]}"
+}
+
 # The text of a post on stdout, at most 200 lines. Used by compose and edit.
-# On a terminal: the full-screen editor lib/fse.py, starting with the post to quote
-# as "> " lines (the reply goes between them); fails when it is cancelled. Otherwise
-# lines up to a line with only a dot, after the quote (quote_lines) and a blank line.
+# On a terminal: fse_edit, at most 16000 bytes (compose's limit); fails when it is
+# cancelled. Otherwise lines up to a line with only a dot, after the quote (quote_lines).
 read_body() { # read_body [post to quote]
-    local line count=0 fse=${BBS_FSE:-$LIB/fse.py} color=
-    if [[ -t 0 && -t 2 && -r $fse ]]; then
-        (( COLOR )) && color=--color
-        # Imported, not run by path, so the compiled module in __pycache__ is used.
-        python3 -I -S -c 'import sys; sys.path.insert(0, sys.argv[1]); import fse; sys.exit(fse.main(sys.argv[2:]))' \
-            "${fse%/*}" ${1:+--quote "$1"} $color | safe
-        return "${PIPESTATUS[0]}"
-    fi
+    local line count=0
+    if fse_ok; then fse_edit 16000 "${1:-}"; return; fi
     [[ -n ${1:-} ]] && { quote_lines "$1"; echo; }
     echo "Write text. End with a single dot (.)." >&2
     while rline line "" raw; do
@@ -2271,11 +2277,21 @@ mail_subject() { # mail_subject <text>; prints the subject, or a reason on stder
     printf '%s' "$1"
 }
 
-# Body: lines up to a line with only a dot. Limit 8 192 bytes, line ends included.
-# A line with /cancel stops without output. Returns 1 on cancel, a line over INPUT_MAX
-# or a body that is too long.
-mail_body() {
-    local line total=0 LC_ALL=C
+# Body: on a terminal fse_edit (the message to quote as "> " lines), else lines up to
+# a line with only a dot after the quote; /cancel stops without output. Limit 8 192
+# bytes, line ends included. Returns 1 on cancel, a line over INPUT_MAX or a body that
+# is too long.
+mail_body() { # mail_body [message to quote]
+    local line total=0 body LC_ALL=C
+    if fse_ok; then
+        body=$(fse_edit 8192 "${1:-}") || return 1
+        # fse_edit refuses over 8192; checked again, as the line mode does
+        if (( ${#body} + 1 > 8192 )); then echo "Text: at most 8192 bytes." >&2; return 1; fi
+        printf '%s\n' "$body"
+        return 0
+    fi
+    [[ -n ${1:-} ]] && { quote_lines "$1"; echo; }
+    echo "Write text. End with a single dot (.)." >&2
     while rline line "" raw; do
         [[ -n $RLINE_LONG ]] && return 1
         [[ $line == . ]] && break
@@ -2289,8 +2305,8 @@ mail_body() {
 
 # Send one message and keep a copy in Sent. The body is read from stdin.
 # The sender is the login account. Nothing from the environment or the input sets it.
-mail_send() { # mail_send <name> <subject> [in-reply-to]
-    local to=$1 subject=$2 reply=${3:-} acct host tmp
+mail_send() { # mail_send <name> <subject> [in-reply-to] [message to quote]
+    local to=$1 subject=$2 reply=${3:-} quote=${4:-} acct host tmp
     valid_user "$me" || return 1
     acct=$(resolve_local "$to") || return 1
     to=$(pm_name "$to")
@@ -2305,7 +2321,7 @@ mail_send() { # mail_send <name> <subject> [in-reply-to]
         [[ $reply =~ $MAIL_MSGID_RE ]] && printf 'In-Reply-To: %s\n' "$reply"
         printf '\n'
     } > "$tmp"
-    if ! mail_body >> "$tmp"; then rm -f "$tmp"; echo "Not sent."; pause; return 1; fi
+    if ! mail_body "$quote" >> "$tmp"; then rm -f "$tmp"; echo "Not sent."; pause; return 1; fi
     if ! read_confirm "Send? [y/N] "; then rm -f "$tmp"; echo "Not sent."; pause; return 1; fi
     # The recipient goes on the command line, so the To header cannot change delivery.
     # env -i: sendmail runs with an empty environment, and -f is always bbs-<login>.
@@ -2325,8 +2341,8 @@ is_netmail() { local LC_ALL=C.UTF-8; [[ $1 =~ $NETMAIL_RE ]]; }
 
 # Netmail goes through the queue like a post, never through postfix (it rewrites fido
 # addresses). bbs-publish checks it again and bbs-fido packs it for the hub. The body is read from stdin.
-mail_send_netmail() { # mail_send_netmail <Name@z:n/f> <subject> [fido msgid]
-    local to=$1 subject=$2 reply=${3:-} name addr tmp sent host=$BBS_MAIL_DOMAIN
+mail_send_netmail() { # mail_send_netmail <Name@z:n/f> <subject> [fido msgid] [message to quote]
+    local to=$1 subject=$2 reply=${3:-} quote=${4:-} name addr tmp sent host=$BBS_MAIL_DOMAIN
     valid_user "$me" || return 1
     name=${to%@*} addr=${to##*@}
     tmp=$(mktemp "$BBS_ROOT/queue/incoming/.tmp.XXXXXX") || return 1
@@ -2335,7 +2351,7 @@ mail_send_netmail() { # mail_send_netmail <Name@z:n/f> <subject> [fido msgid]
         [[ -n $reply ]] && printf 'Reply: %s\n' "$reply"
         printf '\n'
     } > "$tmp"
-    if ! mail_body >> "$tmp"; then rm -f "$tmp"; echo "Not sent."; pause; return 1; fi
+    if ! mail_body "$quote" >> "$tmp"; then rm -f "$tmp"; echo "Not sent."; pause; return 1; fi
     read_key "Netmail to $name at $addr (fsxNet). It travels via the hub and can take hours. Send? Y/n " || MKEY=n
     echo
     if [[ $MKEY != [Yy] && ( -n $MKEY || -n $MESC ) ]]; then rm -f "$tmp"; echo "Not sent."; pause; return 1; fi
@@ -2360,8 +2376,9 @@ mail_send_netmail() { # mail_send_netmail <Name@z:n/f> <subject> [fido msgid]
 
 # Write a new message, or a reply when called from mail_reply. /cancel stops at any prompt.
 # A Name@zone:net/node recipient is netmail; in-reply-to is then the fido MSGID.
-mail_write() { # mail_write [name subject in-reply-to]
-    local to=${1:-} subject=${2:-} reply=${3:-} line
+# A message to quote (a reply) asks Quote? first, as a board reply does.
+mail_write() { # mail_write [name subject in-reply-to message-to-quote]
+    local to=${1:-} subject=${2:-} reply=${3:-} quote=${4:-} line
     while [[ -z $to ]]; do
         rline to "To (kitty, Jane@21:9/999, B = book): " || return
         # b is never a user name (three characters at least), so the key cannot clash.
@@ -2378,8 +2395,12 @@ mail_write() { # mail_write [name subject in-reply-to]
     [[ -n $line ]] && subject=$line
     subject=$(mail_subject "$subject") || { pause; return; }
     [[ -n $subject ]] || subject="(no subject)"
-    echo "Write text. End with a single dot (.)."
-    if is_netmail "$to"; then mail_send_netmail "$to" "$subject" "$reply"; else mail_send "$to" "$subject" "$reply"; fi
+    if [[ -n $quote ]]; then
+        read_key "Quote? [Y/n] " || return
+        echo
+        [[ $MKEY == [Nn] ]] && quote=""
+    fi
+    if is_netmail "$to"; then mail_send_netmail "$to" "$subject" "$reply" "$quote"; else mail_send "$to" "$subject" "$reply" "$quote"; fi
 }
 
 # Reply: To is the sender, Subject gets Re: once (cut to 60 characters), In-Reply-To is the Message-ID.
@@ -2392,10 +2413,10 @@ mail_reply() { # mail_reply <file>
     subject=${subject:0:60}
     # A netmail sender keeps the full Name@zone:net/node, and X-Fido-Msgid becomes the REPLY.
     if is_netmail "$from"; then
-        mail_write "$from" "$subject" "$(post_hdr "$1" X-Fido-Msgid)"
+        mail_write "$from" "$subject" "$(post_hdr "$1" X-Fido-Msgid)" "$1"
         return
     fi
-    mail_write "${from%%@*}" "$subject" "$(post_hdr "$1" Message-ID)"
+    mail_write "${from%%@*}" "$subject" "$(post_hdr "$1" Message-ID)" "$1"
 }
 
 # ---- Address book -----------------------------------------------------------
@@ -3985,7 +4006,6 @@ sysop_mail_all() {
     [[ $line == /cancel ]] && return
     subject=$(mail_subject "$line") || { pause; return; }
     [[ -n $subject ]] || subject="(no subject)"
-    echo "Write text. End with a single dot (.)."
     tmp=$(mktemp) || return 1
     {
         printf 'Message-ID: <%s@%s>\n' "$(cat /proc/sys/kernel/random/uuid)" "$host"

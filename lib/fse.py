@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Full-screen editor for a board post (FSE).
+"""Full-screen editor for a board post or a mail (FSE).
 
-Usage: fse.py [--quote FILE] [--color] [--max-lines N]
+Usage: fse.py [--quote FILE] [--color] [--max-lines N] [--max-bytes N]
   --quote FILE   start with FILE's text (after the header) as "> " lines, so the
                  reply can be written between them
   --color        quote lines in cyan
+  --max-bytes N  save refuses a longer text (UTF-8, line ends included) and says so,
+                 so the caller never has to throw a too-long text away
 Keys come from stdin, the screen goes to stderr (both the terminal), and the text
 goes to stdout. Exit 0: saved. Exit 1: cancelled, or the caller hung up.
 
@@ -65,6 +67,7 @@ class Editor:
         self.cw = char_width(charset)
         self.color = color
         self.max = max_lines
+        self.max_bytes = None
         self.menu = False
         self.note = ""
         self.last = ""            # the key before, for CR LF
@@ -230,7 +233,11 @@ class Editor:
         """'save', or None and a note when there is no own text: compose throws away a post
         with only quote lines, so stay here instead of losing what was typed on them."""
         if any(s.strip() and not s.startswith(">") for s in self.lines):
-            return "save"
+            n = len(self.text().encode("utf-8"))
+            if self.max_bytes is None or n <= self.max_bytes:
+                return "save"
+            self.note = "Too long: %d bytes, at most %d. Cut some text." % (n, self.max_bytes)
+            return None
         self.note = "Nothing of your own to save (lines with > are quotes). ^C A aborts."
         return None
 
@@ -361,6 +368,8 @@ def run(args):
     cols, rows = os.get_terminal_size(2)
     cols, rows = max(cols, 20), max(rows, 5)
     ed = Editor([], rows, cols, os.environ.get("BBS_CHARSET", "utf8"), color, maxl)
+    if "--max-bytes" in args:
+        ed.max_bytes = int(args[args.index("--max-bytes") + 1])
     if qfile:
         ed.lines = quote(qfile, ed.width) + ["", ""]
         ed.y = len(ed.lines) - 1
@@ -460,6 +469,11 @@ def _selftest():
     assert e.key("\x1a") is None and e.lines[0] == "> qx"
     e.key("down"), e.key("y")
     assert e.key("\x1a") == "save"
+    # too long for --max-bytes: stay and say so; "> qx\ny\n" is 7 bytes
+    e.max_bytes = 6
+    assert e.key("\x1a") is None and "Too long" in e.note
+    e.max_bytes = 7
+    assert e.key("\x1a") == "save"
     # keys split over reads
     assert parse("\x1b[", 0) is None and parse("\x1b[A", 0) == ("up", 3)
     assert parse("\x1b[6~", 0) == ("pgdn", 4) and parse("\x1bOH", 0) == ("home", 3)
@@ -491,7 +505,7 @@ def main(args):
         _selftest()
         return 0
     if not (os.isatty(0) and os.isatty(2)):
-        sys.exit("usage: fse.py [--quote FILE] [--color] [--max-lines N] (a terminal on stdin and stderr)")
+        sys.exit("usage: fse.py [--quote FILE] [--color] [--max-lines N] [--max-bytes N] (a terminal on stdin and stderr)")
     return run(args)
 
 

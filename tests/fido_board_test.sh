@@ -106,7 +106,7 @@ sed 's/^From: .*/From: kitty@bbs.example/' "$root/t/nm" > "$root/t/pm"
 check "show_post: netmail sender keeps address" grep -q 'by Jane@21:99/1' <<<"$(t show_post "$root/t/nm" 60)"
 check "show_post: local sender cut at @" bash -c 'grep -q "by kitty," <<<"$1" && ! grep -q "bbs.example" <<<"$1"' _ "$(t show_post "$root/t/pm" 60)"
 mr() { pause() { :; }; mail_write() { echo "WRITE $*"; }; mail_reply "$1"; }
-check "mail_reply: netmail prefills the address and REPLY" grep -q '^WRITE Jane@21:99/1 Re: Hej 21:99/1 abc$' <<<"$(t mr "$root/t/nm" 2>&1)"
+check "mail_reply: netmail prefills the address and REPLY" grep -q '^WRITE Jane@21:99/1 Re: Hej 21:99/1 abc .*/t/nm$' <<<"$(t mr "$root/t/nm" 2>&1)"
 
 # netmail out (bbs-publish): owner is the author, checks again, 10 a day, sysop unlimited
 nmo=$root/state/fido/netmail/out
@@ -128,7 +128,7 @@ check "netmail 11th the same day rejected" eq "$rc" 1
 for i in 1 2 3 4 5 6 7 8 9 10 11; do printf '%s carol\n' "$(date -u +%F)"; done >> "$root/state/fido/netmail/day.log"
 lib handle_netmail "$root/t/n10.net" bbs-carol; rc=$?
 check "netmail sysop not limited" eq "$rc" 0
-check "mail_reply: local reply unchanged" grep -q '^WRITE kitty Re: Hej <a@fido>' <<<"$(t mr "$root/t/pm" 2>&1)"
+check "mail_reply: local reply unchanged" grep -q '^WRITE kitty Re: Hej <a@fido> .*/t/pm$' <<<"$(t mr "$root/t/pm" 2>&1)"
 
 # ANSI ad: A) ANSI shows the original from published/<id> (CP437, colour), gone -> message
 mkdir -p "$root/published"
