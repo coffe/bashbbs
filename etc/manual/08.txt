@@ -7,10 +7,14 @@ goes outside (see below).
   inside it. Open it with its number, then Space for the next message, P
   for the previous, # to jump.
 - Write: type the user's name (for example kitty), a subject, then the
-  text. End with a single . and confirm with y to send.
+  text in the same full-screen editor as on the boards (chapter 4): a line
+  with only a single . saves, Ctrl-C or Esc opens a menu with Abort.
+  Confirm with y to send. At most 8192 bytes.
+- R replies. Answer Y to "Quote?" and the message starts as "> " lines:
+  write your answers between them.
 - Sent: a copy of everything you sent is kept.
 - In an open message, S saves it to the Archive.
-- /cancel stops at any prompt.
+- /cancel stops at any prompt (in the editor: Ctrl-C, then A).
 
 Netmail: write to someone on fsxNet as Name@zone:net/node, for example
 Jane@21:9/999. It travels via the hub and can take hours. On an fsxNet post,
