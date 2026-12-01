@@ -183,7 +183,8 @@ install -d -m 2775 -o root -g bbsdrop /srv/bashbbs/drop/news
 install -d -m 0750 -o root -g root /srv/bashbbs/drop/rejected
 
 # Timers: the publisher and the key handler every minute, the drop folder every
-# 5 minutes, history retention daily at 04:10.
+# 5 minutes, history retention daily at 04:10. The fsxNet poll (bbs-fido.timer) is
+# installed but never switched on here: it needs fido.conf, see etc/fido.example.
 for u in bbs-publish.service bbs-publish.timer bbs-fido.service bbs-fido.timer bbs-drop.service bbs-drop.timer bbs-history-expire.service bbs-history-expire.timer bbs-keys.service bbs-keys.timer bbs-upload.service bbs-upload.timer bbs-upload.path; do
     install -m 0644 "$src/systemd/$u" "/etc/systemd/system/$u"
 done
@@ -192,7 +193,7 @@ install -m 0644 "$src/systemd/bbs-admin-apply.path" /etc/systemd/system/bbs-admi
 install -m 0644 "$src/systemd/bbs-admin-apply.service" /etc/systemd/system/bbs-admin-apply.service
 install -m 0644 "$src/systemd/bbs-admin-apply.timer" /etc/systemd/system/bbs-admin-apply.timer
 systemctl daemon-reload
-systemctl enable --now bbs-publish.timer bbs-fido.timer bbs-drop.timer bbs-history-expire.timer bbs-keys.timer bbs-upload.timer bbs-upload.path bbs-admin-apply.timer bbs-admin-apply.path
+systemctl enable --now bbs-publish.timer bbs-drop.timer bbs-history-expire.timer bbs-keys.timer bbs-upload.timer bbs-upload.path bbs-admin-apply.timer bbs-admin-apply.path
 
 # Application form. www-data writes new applications into incoming/ (write only,
 # no listing). The sysop moves them to done/ or rejected/ with bbs-approve.

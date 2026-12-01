@@ -1,5 +1,6 @@
 # $BBS_ROOT/fido.conf: fsxNet (FidoNet-style) echomail through binkd. One setting per line.
 # Needs fido=on in $BBS_ROOT/features, and meta/<board>.fido (empty file) on each public board.
+# The poll is not switched on by install.sh. When this file is ready: systemctl enable --now bbs-fido.timer
 address 21:9/999
 hub 21:1/100
 # hubhost <host>[:port]: where binkd reaches the hub (bbs-fido poll writes state/fido/binkd.cfg from this file)
