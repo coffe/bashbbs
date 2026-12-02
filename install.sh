@@ -189,6 +189,8 @@ install -d -m 0750 -o root -g root /srv/bashbbs/drop/rejected
 # Timers: the publisher and the key handler every minute, the drop folder every
 # 5 minutes, history retention daily at 04:10. The fsxNet poll (bbs-fido.timer) is
 # installed but never switched on here: it needs fido.conf, see etc/fido.example.
+# fido.d/<domain>.conf: one file per further net (passwords, so root only).
+install -d -m 0700 /srv/bashbbs/fido.d
 for u in bbs-publish.service bbs-publish.timer bbs-fido.service bbs-fido.timer bbs-drop.service bbs-drop.timer bbs-history-expire.service bbs-history-expire.timer bbs-keys.service bbs-keys.timer bbs-upload.service bbs-upload.timer bbs-upload.path; do
     install -m 0644 "$src/systemd/$u" "/etc/systemd/system/$u"
 done

@@ -25,14 +25,15 @@ Reading and writing:
 - # jumps to a post by its number inside a thread.
 - A * marks a board or thread with posts you have not read. R in the
   board list marks every board read, also at your next login.
-- A shows the colour original of an ANSI ad from fsxNet. It is drawn for
+- A shows the colour original of an ANSI ad from an echo. It is drawn for
   80 columns; the post text is the readable version on a narrow screen.
 - Colour codes from other BBS programs, like |14 for yellow (pipe codes),
   are shown in colour. With colour off they are left out.
 
-Echo areas: press E in Public boards. They come from fsxNet and are
-shared with other BBSes there, so what you write travels to every one
-of them under this node's name. Anyone can post and reply, up to 10
+Echo areas: press E in Public boards. They come from FidoNet-style nets
+such as fsxNet and are shared with other BBSes there, so what you write
+travels to every one of them under this node's name. An author's name
+ends with the net, for example Jane@fsx. Anyone can post and reply, up to 10
 posts a day; the echo shows how many you have left. Posts there cannot
 be edited once sent. To write privately
 to someone there, use M on their post (see Mail).
