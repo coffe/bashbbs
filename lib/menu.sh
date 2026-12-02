@@ -1177,7 +1177,8 @@ unread_refresh() {
 # board_threads pipeline per board, about five forks each on a Pi Zero. The rules are the
 # same as visible_posts + board_threads (tests/unread_marks_test.sh compares the two).
 unread_boards() {
-    awk -F'\t' -v since="$BOARDS_SINCE" -v me="${me:-}" -v marks="$READ_FILE" '
+    ftn_load
+    awk -F'\t' -v since="$BOARDS_SINCE" -v me="${me:-}" -v marks="$READ_FILE" -v ftn="$FTN_RE" '
         function hdr(line) { sub(/\r$/, "", line); return substr(line, index(line, ":") + 2) }
         function scan(   i, j, k, m, step, th) {
             # visible_posts: active posts plus their ancestors.
@@ -1219,7 +1220,7 @@ unread_boards() {
         { f = $2; n++; id[n] = ""; par[n] = ""; del[n] = 0; au[n] = ""
           while ((getline line < f) > 0 && line != "" && line != "\r") {
               if (line ~ /^Msgid:/) id[n] = hdr(line)
-              else if (line ~ /^Author:/) { au[n] = hdr(line); sub(/^bbs-/, "", au[n]); if (au[n] !~ /@fsx$/) sub(/@.*/, "", au[n]) }
+              else if (line ~ /^Author:/) { au[n] = hdr(line); sub(/^bbs-/, "", au[n]); if (au[n] !~ ftn) sub(/@.*/, "", au[n]) }
               else if (line ~ /^Parent:/) par[n] = hdr(line)
               else if (line ~ /^Deleted:/) del[n] = 1
           }
@@ -1418,8 +1419,8 @@ show_post() {
         safe_to val "${line#*: }"
         case $key in
             Subject) subject=$val ;;
-            # @fsx marks a fsxNet author, @<zone>:<net>/<node> a netmail sender
-            Author|From) author=${val#bbs-}; [[ $author == *@fsx || $author =~ @[0-9]+:[0-9]+/[0-9]+ ]] || author=${author%%@*} ;;
+            # @<tag> marks an echomail author (ftn_load), @<zone>:<net>/<node> a netmail sender
+            Author|From) author=${val#bbs-}; ftn_author "$author" || [[ $author =~ @[0-9]+:[0-9]+/[0-9]+ ]] || author=${author%%@*} ;;
             Date) date=$val ;;
             Edited) edited=$val ;;
             Deleted) deleted=$val ;;
@@ -1537,7 +1538,8 @@ thread_closed() { # thread_closed <board> <root file>
 # posts only (the epoch is the file name prefix). With <root-file> the output is instead
 # the files of that thread, in file order. Only headers are read; nothing is written.
 board_threads() { # board_threads <board> [since] [root-file]
-    visible_posts "$1" | awk -v since="${2:-}" -v want="${3:-}" -v board="$1" -v me="${me:-}" -v marks="$READ_FILE" '
+    ftn_load
+    visible_posts "$1" | awk -v since="${2:-}" -v want="${3:-}" -v board="$1" -v me="${me:-}" -v marks="$READ_FILE" -v ftn="$FTN_RE" '
         function hdr(line) { sub(/\r$/, "", line); return substr(line, index(line, ":") + 2) }
         BEGIN {
             # ~/.bashbbs-read: "<board> <root-msgid> <epoch>"; bad lines are ignored.
@@ -1551,7 +1553,7 @@ board_threads() { # board_threads <board> [since] [root-file]
         { file[++n] = $0; id[n] = ""; par[n] = ""; del[n] = 0; au[n] = ""
           while ((getline line < $0) > 0 && line != "" && line != "\r") {
               if (line ~ /^Msgid:/) id[n] = hdr(line)
-              else if (line ~ /^Author:/) { au[n] = hdr(line); sub(/^bbs-/, "", au[n]); if (au[n] !~ /@fsx$/) sub(/@.*/, "", au[n]) }
+              else if (line ~ /^Author:/) { au[n] = hdr(line); sub(/^bbs-/, "", au[n]); if (au[n] !~ ftn) sub(/@.*/, "", au[n]) }
               else if (line ~ /^Parent:/) par[n] = hdr(line)
               else if (line ~ /^Deleted:/) del[n] = 1
           }
@@ -1887,9 +1889,9 @@ post_actions() { # post_actions <board> <file>
         ansi=${HDR[Ansi]}; cmds+="${cmds:+  }A) ANSI"; keys+=Aa
         [[ $hint == *$'\n' ]] && hint+="A: view the ANSI art" || hint+="  A: view the ANSI art"
     fi
-    # An fsxNet post with a node address can be answered privately or saved to the address book.
+    # An echomail post with a node address can be answered privately or saved to the address book.
     local fmail="" fsubj="" fmsg="" fline=""
-    if [[ -z ${HDR[Deleted]-} && $author == *@fsx && ${HDR[Node]-} =~ ^[0-9]+:[0-9]+/[0-9]+(\.[0-9]+)?$ ]]; then
+    if [[ -z ${HDR[Deleted]-} ]] && ftn_author "$author" && [[ ${HDR[Node]-} =~ ^[0-9]+:[0-9]+/[0-9]+(\.[0-9]+)?$ ]]; then
         fmail=${author%@*}@${HDR[Node]} fsubj=${HDR[Subject]-} fmsg=${HDR[Fido-Msgid]-}
         fline="M) Mail privately  B) Add to book"; keys+=MmBb
         [[ $hint == *$'\n' ]] && hint+="M: mail the author  B: add to book" || hint+="  M: mail the author  B: add to book"
@@ -2108,6 +2110,27 @@ manages() {
 is_readonly() { [[ -f $BBS_ROOT/meta/$1.readonly ]]; }
 # A fido board (fsxNet echomail) has a .fido marker: everyone posts (a day limit), nobody edits.
 is_fido() { [[ -f $BBS_ROOT/meta/$1.fido ]]; }
+
+# The FTN nets from state/fido/nets, which bbs-fido writes: tag, zone, domain and name a line.
+# Without the file only fsxNet (tag fsx, zone 21). FTN_RE matches an echomail author (Name@tag).
+declare -gA FTN_NAME=()
+FTN_RE="" FTN_FIRST=""
+ftn_load() {
+    [[ -n $FTN_RE ]] && return
+    local tag zone dom name tags=""
+    if [[ -r $BBS_ROOT/state/fido/nets ]]; then
+        while IFS=$'\t' read -r tag zone dom name; do
+            [[ $tag =~ ^[a-z0-9]{1,8}$ && $zone =~ ^[0-9]{1,5}$ ]] || continue
+            [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9\ ._-]{0,19}$ ]] || name=$tag
+            tags+="${tags:+|}$tag"; FTN_NAME[$zone]=$name; FTN_FIRST=${FTN_FIRST:-$name}
+        done < "$BBS_ROOT/state/fido/nets"
+    fi
+    [[ -n $tags ]] || { tags=fsx; FTN_NAME[21]=fsxNet; FTN_FIRST=fsxNet; }
+    FTN_RE="@($tags)\$"
+}
+ftn_author() { ftn_load; [[ $1 =~ $FTN_RE ]]; }
+# The name of the net of a zone; netmail to another zone goes via the first net (fido.conf).
+ftn_net() { ftn_load; echo "${FTN_NAME[$1]-$FTN_FIRST}"; }
 ECHO_DAY_MAX=10   # the same as MAX_ECHO_DAY in sbin/bbs-publish, which enforces it
 # Echo posts left today (UTC) for this user, counted from their own posts on fido boards
 # (a deleted post keeps its Author, as in bbs-publish's log). Fails for sysops: no limit.
@@ -2352,7 +2375,7 @@ mail_send_netmail() { # mail_send_netmail <Name@z:n/f> <subject> [fido msgid] [m
         printf '\n'
     } > "$tmp"
     if ! mail_body "$quote" >> "$tmp"; then rm -f "$tmp"; echo "Not sent."; pause; return 1; fi
-    read_key "Netmail to $name at $addr (fsxNet). It travels via the hub and can take hours. Send? Y/n " || MKEY=n
+    read_key "Netmail to $name at $addr ($(ftn_net "${addr%%:*}")). It travels via the hub and can take hours. Send? Y/n " || MKEY=n
     echo
     if [[ $MKEY != [Yy] && ( -n $MKEY || -n $MESC ) ]]; then rm -f "$tmp"; echo "Not sent."; pause; return 1; fi
     sent=$(mktemp) || { rm -f "$tmp"; return 1; }
@@ -2489,7 +2512,7 @@ book_render() {
     done < <(book_list)
     if (( ${#BK_NAME[@]} == 0 )); then
         echo "Your address book is empty."
-        echo "Press B on an fsxNet post to save its author here."
+        echo "Press B on an Echo areas post to save its author here."
         return 1
     fi
     (( aw > 16 )) && aw=16
@@ -3814,7 +3837,7 @@ sysop_posts() {
         hdr_read "$b/$f"
         [[ -n ${HDR[Deleted]-} ]] && continue
         board=${b%/}; board=${board##*/}
-        author=${HDR[Author]-}; author=${author#bbs-}; [[ $author == *@fsx ]] || author=${author%%@*}
+        author=${HDR[Author]-}; author=${author#bbs-}; ftn_author "$author" || author=${author%%@*}
         subject=${HDR[Subject]-}
         local lf1 lf2 lf3; list_fit_to lf1 12 "$board"; list_fit_to lf2 16 "$author"; list_fit_to lf3 "$w" "$subject"
         printf '%-12s %-16s %s\n' "$lf1" "$lf2" "$lf3"
@@ -5452,7 +5475,7 @@ welcome_screen() {
             echo
             echo "  $(count_text "$(mail_unread)" "unread private message" "unread private messages")"
             echo "  $(count_text "$(new_board_posts "$BOARDS_SINCE")" "new post" "new posts") on Public boards"
-            ! feature_on fido || echo "  $(count_text "$(new_board_posts "$BOARDS_SINCE" fido)" "new post" "new posts") on fsxNet"
+            ! feature_on fido || echo "  $(count_text "$(new_board_posts "$BOARDS_SINCE" fido)" "new post" "new posts") in Echo areas"
             ! feature_on wall || echo "  $(count_text "$(new_wall_greetings "$wprev")" "new greeting" "new greetings") on the Wall"
         else
             echo "First visit. Welcome to BashBBS."

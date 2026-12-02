@@ -77,7 +77,7 @@ printf 'dy' | run book_card Jane 21:99/1 c >>"$log" 2>&1
 check "D then y deletes" eq "$(grep -c '^Jane' "$B")" 0
 rm -f "$B"
 out=$(printf 'q' | run book_menu 2>&1)
-check "empty book explains B" grep -q 'Press B on an fsxNet post' <<<"$out"
+check "empty book explains B" grep -q 'Press B on an Echo areas post' <<<"$out"
 
 echo "pass $pass fail $fail" | tee -a "$log"
 [[ $fail -eq 0 ]]

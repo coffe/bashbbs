@@ -380,6 +380,7 @@ check "nets: poll calls each hub" test "$(cat "$top/M/args")" = "-p -P 21:1/100@
 check "nets: binkd.cfg has both domains, addresses and nodes" bash -c 'for k in "domain fsxnet $2/out 21" "domain tqwnet $2/out2 1337" "address 21:9/999@fsxnet 1337:3/999@tqwnet" "node 1337:1/100@tqwnet -md hub.example:24556 tqwpw"; do grep -qxF "$k" "$1" || exit 1; done' _ "$cfg" "$top/M"
 check "nets: M_BSY of one hub backs off only that net" test -f "$top/M/state/fido/tqwnet/poll-backoff" -a ! -f "$top/M/state/fido/poll-backoff"
 check "nets: limit logged per net" grep -q 'poll tqwnet: hub said M_BSY' "$top/M/state/fido/fido.log"
+check "nets: state/fido/nets lists tag, zone, domain and name, readable" bash -c 'test "$(stat -c %a "$1")" = 644 && test "$(cat "$1")" = "$(printf "fsx\t21\tfsxnet\tfsxNet\ntqw\t1337\ttqwnet\ttqwnet")"' _ "$top/M/state/fido/nets"
 refused() { local e; e=$(BBS_ROOT=$top/M BBS_FIDO_HOST=hostm python3 -I "$fido" scan 2>&1) && return 1; has "$e" "$1"; }
 sed -i 's/^area TQW_GEN tqw_gen$/area TQW_GEN fsx_gen/' "$top/M/fido.d/tqwnet.conf"
 check "nets: a board in two nets is refused" refused "the same board fsx_gen"

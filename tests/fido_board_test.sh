@@ -180,4 +180,20 @@ check "fido=off: no fsxNet list" eq "" "$(order fido)"
 printf 'fido=on\n' > "$root/features"
 check "fido=on: still not in Public" bash -c '[[ $1 != *fsx_gen* ]]' _ "$(order public)"
 check "fido=on: fsxNet list" eq "fsx_gen" "$(order fido)"
+
+# More nets: state/fido/nets (from bbs-fido) names the author tags and the net of a zone
+F=$root/boards/fsx_gen/1700000000-11111111-2222-3333-4444-555555555555.msg
+T=$root/boards/fsx_gen/1700000002-tqw.msg
+printf 'Msgid: m-tqw\nAuthor: Tom@tqw\nNode: 1337:1/101\nDate: 2026-11-18T10:00:00Z\nSubject: Tqw\n\ntqw text\n' > "$T"
+check "no nets file: fsx author gets M) and B)" grep -q 'M) Mail privately' <<<"$(BASHBBS_COLOR=0 t pa "$F" 2>&1)"
+check "no nets file: an unknown tag is a local name" bash -c '! grep -q "M) Mail privately" <<<"$1" && ! grep -q "Tom@tqw" <<<"$2"' _ \
+    "$(BASHBBS_COLOR=0 t pa "$T" 2>&1)" "$(t show_post "$T" 60)"
+check "no nets file: netmail goes on fsxNet" eq "$(t ftn_net 21)" fsxNet
+mkdir -p "$root/state/fido"; printf 'fsx\t21\tfsxnet\tfsxNet\ntqw\t1337\ttqwnet\ttqwNet\n' > "$root/state/fido/nets"
+check "nets file: tqw author gets M) and B)" grep -q 'M) Mail privately' <<<"$(BASHBBS_COLOR=0 t pa "$T" 2>&1)"
+check "nets file: fsx author still gets M)" grep -q 'M) Mail privately' <<<"$(BASHBBS_COLOR=0 t pa "$F" 2>&1)"
+check "nets file: tqw author shown whole" grep -q 'Tom@tqw' <<<"$(t show_post "$T" 60)"
+check "nets file: zone 1337 is tqwNet" eq "$(t ftn_net 1337)" tqwNet
+check "nets file: another zone goes via the first net" eq "$(t ftn_net 2)" fsxNet
+rm -f "$T" "$root/state/fido/nets"
 echo "pass=$pass fail=$fail"; rm -rf "$root"; (( fail == 0 ))

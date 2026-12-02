@@ -21,6 +21,7 @@ area FSX_BBS fsx_bbs
 # hubhost, password, outbound and areas, and a zone of its own: netmail goes to the net of
 # its zone (any other zone goes via the hub in fido.conf). A board belongs to one net only.
 # tag is the mark on the authors of that net (Name@tqw); fido.conf's tag is fsx.
+# netname is the name the menu shows (default the domain; fido.conf's is fsxNet).
 # bbsname, sysop, location and inbound come from fido.conf when left out (binkd has one inbound).
 # The hub limits (4 calls in 65 minutes, a pause after "polling too frequently") apply per hub.
 # Example, $BBS_ROOT/fido.d/tqwnet.conf:
@@ -30,4 +31,5 @@ area FSX_BBS fsx_bbs
 #   password CHANGEME
 #   outbound /var/spool/binkd/outbound-tqwnet   (a directory of its own; create it first)
 #   tag tqw
+#   netname tqwNet
 #   area TQW_GEN tqw_gen

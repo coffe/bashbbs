@@ -110,6 +110,7 @@ def read_conf(path):
 
 DOMAIN = re.compile(r"^[a-z][a-z0-9]{0,7}$")
 TAG = re.compile(r"^[a-z0-9]{1,8}$")
+NETNAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,19}$")
 SHARED = ("bbsname", "sysop", "location", "inbound")  # a fido.d file may leave these to fido.conf
 
 
@@ -120,6 +121,7 @@ def load_nets():
     main = read_conf(os.path.join(ROOT, "fido.conf"))
     main.update(domain="fsxnet", name="fido.conf", state="")
     main.setdefault("tag", "fsx")
+    main.setdefault("netname", "fsxNet")
     nets = [main]
     ddir = os.path.join(ROOT, "fido.d")
     for fn in sorted(os.listdir(ddir)) if os.path.isdir(ddir) else []:
@@ -136,6 +138,7 @@ def load_nets():
                 c[k] = main[k]
         c.update(domain=dom, name=name, state=dom)
         c.setdefault("tag", dom)
+        c.setdefault("netname", dom)
         nets.append(c)
     seen = {}
     for c in nets:
@@ -144,6 +147,8 @@ def load_nets():
                 raise SystemExit("%s: %s missing" % (c["name"], k))
         if not TAG.match(c["tag"]):
             raise SystemExit("%s: tag must be a-z and 0-9, at most 8 characters" % c["name"])
+        if not NETNAME.match(c["netname"]):
+            raise SystemExit("%s: netname must be letters, digits, space . _ -, at most 20" % c["name"])
         c["addr"], c["hubaddr"] = parse_addr(c["address"]), parse_addr(c["hub"])
         if c["addr"][0] != c["hubaddr"][0]:  # the .flo path has no zone extension
             raise SystemExit("%s: the hub must be in our zone" % c["name"])
@@ -155,6 +160,23 @@ def load_nets():
             if other != c["name"]:
                 raise SystemExit("%s and %s: the same %s %s" % (other, c["name"], *key))
     return nets
+
+
+def write_nets(nets):
+    """state/fido/nets (0644, no passwords): tag, zone, domain and netname of each net, one
+    line each. The menu runs as the user and cannot read the fido files, so it reads this."""
+    text = "".join("%s\t%d\t%s\t%s\n" % (c["tag"], c["addr"][0], c["domain"], c["netname"]) for c in nets)
+    path = os.path.join(STATE, "nets")
+    try:
+        with open(path) as f:
+            if f.read() == text:
+                return
+    except OSError:
+        pass
+    with open(path + ".new", "w") as f:
+        f.write(text)
+    os.chmod(path + ".new", 0o644)
+    os.replace(path + ".new", path)
 
 
 def feature_on():
@@ -906,6 +928,7 @@ def main(argv):
     lock = open(os.path.join(STATE, ".lock"), "w")
     fcntl.flock(lock, fcntl.LOCK_EX)
     nets = load_nets()
+    write_nets(nets)
     {"toss": cmd_toss, "scan": cmd_scan, "poll": cmd_poll}[argv[1]](nets)
     return 0
 
