@@ -345,6 +345,49 @@ check "netmail round trip: delivered to bob" test "$(inbox bob)" = 1
 check "netmail round trip: From, Subject, body, X-Fido-Msgid" bash -c "grep -qx 'From: alice@21:9/999' '$bf' && grep -qx 'Subject: Hej Bob' '$bf' && grep -qx 'Netmail åäö' '$bf' && grep -qE '^X-Fido-Msgid: 21:9/999 [0-9a-f]{8}$' '$bf'"
 check "netmail round trip: point mail not for B" grep -q 'netmail for 21:1/100.5, not us' "$top/B/state/fido/fido.log"
 
+# --- a second net in fido.d/: own address, hub, password, outbound, areas and tag
+setup M 21:9/999 21:1/100 hostm
+printf 'hubhost net1.example:24554\n' >> "$top/M/fido.conf"
+mkdir -p "$top/M/fido.d" "$top/M/boards/tqw_gen" "$top/M/out2"; : > "$top/M/meta/tqw_gen.fido"
+printf 'address 1337:3/999\nhub 1337:1/100\nhubhost hub.example:24556\npassword tqwpw\noutbound %s/out2\ntag tqw\narea TQW_GEN tqw_gen\n' "$top/M" > "$top/M/fido.d/tqwnet.conf"
+mk pkt "$top/tq.pkt" 1337:1/100 tqwpw "TQW_GEN|Tom|Hi tqw|1337:1/101 aa||hello tqw" "FSX_GEN|Tom|Wrong net|1337:1/101 ab||x"
+mk pkt "$top/tqbad.pkt" 1337:1/100 secret "TQW_GEN|Eve|Bad pw|1337:1/101 ac||x"
+cp "$top/tq.pkt" "$top/tqbad.pkt" "$top/M/in/"; old "$top"/M/in/*.pkt
+run M toss
+check "nets: packet from the second hub tossed to its board" test "$(msgs M tqw_gen)" = 1
+check "nets: author gets the net's tag" has "$(hdr M tqw_gen Author)" "Tom@tqw"
+check "nets: an area of the other net is unknown" test "$(msgs M fsx_gen)" = 0
+check "nets: unknown area logged" grep -q 'unknown area FSX_GEN' "$top/M/state/fido/fido.log"
+check "nets: the other net's password -> bad" compgen -G "$top/M/state/fido/bad/*tqbad.pkt"
+post M fsx_gen 88888888-8888-4888-8888-888888888888 alice hostm 2026-11-18T07:00:00Z "Till fsx" a
+post M tqw_gen 99999999-9999-4999-8999-999999999999 alice hostm 2026-11-18T07:00:00Z "Till tqw" b
+nmo=$top/M/state/fido/netmail/out; mkdir -p "$nmo"
+printf 'Author: alice\nDate: 2026-11-19T10:00:00Z\nTo-Name: Ml\nTo-Addr: 1337:1/101\nSubject: Zon 1337\n\nhej\n' > "$nmo/1700000001-t.msg"
+printf 'Author: alice\nDate: 2026-11-19T10:00:00Z\nTo-Name: Cs\nTo-Addr: 2:250/5\nSubject: Zon 2\n\nhej\n' > "$nmo/1700000002-f.msg"
+run M scan
+fpk=$(sed 's/^\^//' "$top/M/out/00010064.flo"); tpk=$(sed 's/^\^//' "$top/M/out2/00010064.flo")
+fd=$(mk dump "$fpk"); td=$(mk dump "$tpk")
+check "nets: one packet per net, each in its own outbound" test -f "$fpk" -a -f "$tpk" -a "$fpk" != "$tpk"
+check "nets: tqw packet has the tqw post from our tqw address" bash -c 'grep -q "AREA:TQW_GEN" <<<"$1" && grep -qF "^AMSGID: 1337:3/999 " <<<"$1" && grep -qF "(1337:3/999)" <<<"$1" && ! grep -q "FSX_GEN" <<<"$1"' _ "$td"
+check "nets: fsx packet has only the fsx post" bash -c 'grep -q "AREA:FSX_GEN" <<<"$1" && ! grep -q "TQW_GEN" <<<"$1"' _ "$fd"
+check "nets: netmail to zone 1337 goes via the tqw hub" bash -c 'grep -qF "^AINTL 1337:1/101 1337:3/999" <<<"$1"' _ "$td"
+check "nets: netmail to another zone goes via fido.conf's hub" bash -c 'grep -qF "^AINTL 2:250/5 21:9/999" <<<"$1"' _ "$fd"
+check "nets: packet password per net" bash -c "head -c 34 '$tpk' | tail -c 8 | grep -aq TQWPW"
+printf '#!/bin/sh\necho "$@" >> %s/M/args\ncase "$3" in *tqwnet) echo "? 1 Dec 10:00:00 [1] got M_BSY: Polling too frequently" >> %s/M/state/fido/binkd.log;; esac\n' "$top" "$top" > "$top/fakebinkd"
+BBS_ROOT=$top/M BBS_FIDO_HOST=hostm BBS_FIDO_BINKD=$top/fakebinkd python3 -I "$fido" poll >/dev/null
+cfg=$top/M/state/fido/binkd.cfg
+check "nets: poll calls each hub" test "$(cat "$top/M/args")" = "-p -P 21:1/100@fsxnet $cfg"$'\n'"-p -P 1337:1/100@tqwnet $cfg"
+check "nets: binkd.cfg has both domains, addresses and nodes" bash -c 'for k in "domain fsxnet $2/out 21" "domain tqwnet $2/out2 1337" "address 21:9/999@fsxnet 1337:3/999@tqwnet" "node 1337:1/100@tqwnet -md hub.example:24556 tqwpw"; do grep -qxF "$k" "$1" || exit 1; done' _ "$cfg" "$top/M"
+check "nets: M_BSY of one hub backs off only that net" test -f "$top/M/state/fido/tqwnet/poll-backoff" -a ! -f "$top/M/state/fido/poll-backoff"
+check "nets: limit logged per net" grep -q 'poll tqwnet: hub said M_BSY' "$top/M/state/fido/fido.log"
+refused() { local e; e=$(BBS_ROOT=$top/M BBS_FIDO_HOST=hostm python3 -I "$fido" scan 2>&1) && return 1; has "$e" "$1"; }
+sed -i 's/^area TQW_GEN tqw_gen$/area TQW_GEN fsx_gen/' "$top/M/fido.d/tqwnet.conf"
+check "nets: a board in two nets is refused" refused "the same board fsx_gen"
+sed -i 's/^area TQW_GEN fsx_gen$/area TQW_GEN tqw_gen/; s/^address 1337:3\/999$/address 21:3\/999/; s/^hub 1337:1\/100$/hub 21:1\/101/' "$top/M/fido.d/tqwnet.conf"
+check "nets: two nets in one zone are refused" refused "the same zone 21"
+sed -i 's/^hub 21:1\/101$/hub 1337:1\/100/' "$top/M/fido.d/tqwnet.conf"
+check "nets: a hub outside our zone is refused" refused "the hub must be in our zone"
+
 echo "pass=$pass fail=$fail"
 rm -rf "$top"
 [[ $fail -eq 0 ]]

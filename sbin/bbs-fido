@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
-"""bbs-fido: exchange fsxNet (FTN) echomail between binkd and BashBBS board files.
+"""bbs-fido: exchange FTN echomail (fsxNet and the nets in fido.d/) between binkd and BashBBS board files.
 
   bbs-fido toss   binkd inbound (.pkt, or ZIP bundles of .pkt) -> boards/<board>/*.msg
-  bbs-fido scan   new local posts of the configured boards -> one packet for the hub,
-                  queued in binkd's outbound (.flo)
-  bbs-fido poll   scan, one binkd session with the hub ("hubhost" in fido.conf), toss
-                  (what bbs-fido.timer runs every 15 minutes; binkd.cfg is written from fido.conf)
+  bbs-fido scan   new local posts of the configured boards -> one packet per net for its hub,
+                  queued in that net's outbound (.flo)
+  bbs-fido poll   scan, one binkd session with each hub ("hubhost"), toss
+                  (what bbs-fido.timer runs every 15 minutes; binkd.cfg is written from the fido files)
 
 Hub limits (Clearing Houz, Deon, 2026-03-24): at most 5 connects per 60 minutes per IP address,
 at most 2 at once. Every connect counts, refused ones too, and on 2026-11-18 the hub already said
 "M_BSY: Polling too frequently" to the 5th. So poll calls the hub at most 4 times in any 65 minutes
 (timer and "bbs-admin fido poll" share the count, state/fido/poll-calls), and after that M_BSY it
-makes no call for 65 minutes (state/fido/poll-backoff). Both files survive a reboot; a skipped
+makes no call for 65 minutes (state/fido/poll-backoff). The same limits hold for the hub of each
+net in fido.d/, counted apart in state/fido/<domain>/. Both files survive a reboot; a skipped
 poll logs the next allowed time. The lock below keeps polls from running in parallel.
 
 Runs as root. BBS_ROOT from the environment (default /srv/bashbbs). Config:
-$BBS_ROOT/fido.conf (see etc/fido.example). Needs "fido=on" in $BBS_ROOT/features.
+$BBS_ROOT/fido.conf (fsxNet), and one $BBS_ROOT/fido.d/<domain>.conf per other net (see
+etc/fido.example). Needs "fido=on" in $BBS_ROOT/features.
 Nothing is deleted: handled packets go to state/fido/done/, rejected ones to state/fido/bad/.
 Everything that comes from a packet is data; no value from a packet is ever used in a path.
 """
@@ -88,9 +90,9 @@ def fmt_addr(a):
     return "%d:%d/%d" % a[:3] + (".%d" % a[3] if a[3] else "")
 
 
-def load_conf():
+def read_conf(path):
     c = {"area": {}}
-    with open(os.path.join(ROOT, "fido.conf")) as f:
+    with open(path) as f:
         for line in f:
             line = line.strip()
             if not line or line.startswith("#"):
@@ -103,11 +105,56 @@ def load_conf():
                     c["area"][parts[0].upper()] = parts[1]
             else:
                 c[k] = v
-    for k in ("address", "hub", "password", "bbsname", "inbound", "outbound"):
-        if not c.get(k):
-            raise SystemExit("fido.conf: %s missing" % k)
-    c["addr"], c["hubaddr"] = parse_addr(c["address"]), parse_addr(c["hub"])
     return c
+
+
+DOMAIN = re.compile(r"^[a-z][a-z0-9]{0,7}$")
+TAG = re.compile(r"^[a-z0-9]{1,8}$")
+SHARED = ("bbsname", "sysop", "location", "inbound")  # a fido.d file may leave these to fido.conf
+
+
+def load_nets():
+    """The FTN nets: fido.conf first (binkd domain fsxnet, author tag fsx), then one per
+    fido.d/<domain>.conf. Each has its own address, hub, password, outbound and areas.
+    binkd has one inbound, so a net file cannot name another one."""
+    main = read_conf(os.path.join(ROOT, "fido.conf"))
+    main.update(domain="fsxnet", name="fido.conf", state="")
+    main.setdefault("tag", "fsx")
+    nets = [main]
+    ddir = os.path.join(ROOT, "fido.d")
+    for fn in sorted(os.listdir(ddir)) if os.path.isdir(ddir) else []:
+        if not fn.endswith(".conf"):
+            continue
+        dom, name = fn[:-5], "fido.d/" + fn
+        if not DOMAIN.match(dom):
+            raise SystemExit("%s: the name must be a-z and 0-9, at most 8 characters" % name)
+        c = read_conf(os.path.join(ddir, fn))
+        if c.get("inbound", main.get("inbound")) != main.get("inbound"):
+            raise SystemExit("%s: inbound must be the one in fido.conf (binkd has one inbound)" % name)
+        for k in SHARED:
+            if k not in c and k in main:
+                c[k] = main[k]
+        c.update(domain=dom, name=name, state=dom)
+        c.setdefault("tag", dom)
+        nets.append(c)
+    seen = {}
+    for c in nets:
+        for k in ("address", "hub", "password", "bbsname", "inbound", "outbound"):
+            if not c.get(k):
+                raise SystemExit("%s: %s missing" % (c["name"], k))
+        if not TAG.match(c["tag"]):
+            raise SystemExit("%s: tag must be a-z and 0-9, at most 8 characters" % c["name"])
+        c["addr"], c["hubaddr"] = parse_addr(c["address"]), parse_addr(c["hub"])
+        if c["addr"][0] != c["hubaddr"][0]:  # the .flo path has no zone extension
+            raise SystemExit("%s: the hub must be in our zone" % c["name"])
+        # netmail goes out by zone; a packet's area table and author tag by net
+        keys = [("domain", c["domain"]), ("tag", c["tag"]), ("zone", c["addr"][0]),
+                ("outbound", os.path.realpath(c["outbound"]))] + [("board", b) for b in c["area"].values()]
+        for key in keys:
+            other = seen.setdefault(key, c["name"])
+            if other != c["name"]:
+                raise SystemExit("%s and %s: the same %s %s" % (other, c["name"], *key))
+    return nets
 
 
 def feature_on():
@@ -141,8 +188,9 @@ def read_z(buf, pos):
     return buf[pos:end], end + 1
 
 
-def parse_packet(data, conf):
-    """Return the list of messages of a packet; raise Bad when the packet is not acceptable."""
+def parse_packet(data, nets):
+    """Return the messages of a packet, each with the conf of the net whose hub sent it;
+    raise Bad when the packet is not acceptable."""
     if len(data) < 58 or data[18:20] != b"\x02\x00":
         raise Bad("not a Type 2 packet")
     onode, = struct.unpack_from("<H", data, 0)
@@ -151,8 +199,9 @@ def parse_packet(data, conf):
     point, = struct.unpack_from("<H", data, 50)
     if onet == 0xFFFF:
         onet = struct.unpack_from("<H", data, 38)[0]
-    if (zone, onet, onode, point) != conf["hubaddr"]:
-        raise Bad("packet from %d:%d/%d.%d, not the hub" % (zone, onet, onode, point))
+    conf = next((c for c in nets if c["hubaddr"] == (zone, onet, onode, point)), None)
+    if not conf:
+        raise Bad("packet from %d:%d/%d.%d, not a hub" % (zone, onet, onode, point))
     want = conf["password"].upper().encode("latin-1", "replace")[:8].ljust(8, b"\0")
     if not hmac.compare_digest(data[26:34].upper(), want):
         raise Bad("wrong packet password")
@@ -169,7 +218,7 @@ def parse_packet(data, conf):
         frm, pos = read_z(data, pos)
         subj, pos = read_z(data, pos)
         text, pos = read_z(data, pos)
-        msgs.append((date, frm, subj, text, "%d:%d/%d" % (zone, onet, onode), to, (zone, monet, mon, mdnet, mdn)))
+        msgs.append((conf, date, frm, subj, text, "%d:%d/%d" % (zone, onet, onode), to, (zone, monet, mon, mdnet, mdn)))
     return msgs
 
 
@@ -478,7 +527,7 @@ def toss_msg(conf, date, frm, subj, text, porig, to, mhdr):
         if m:
             node = m.group(1).decode("ascii")
             break
-    author = (frm_s.strip()[:36] or "unknown") + "@fsx"
+    author = (frm_s.strip()[:36] or "unknown") + "@" + conf["tag"]
     subject = subj_s.strip()[:72] or "(no subject)"
     body_b = body_s[:MAX_BODY]  # characters, not bytes: cp437 block art is 3 UTF-8 bytes a cell
     out = "Msgid: %s\nAuthor: %s\nNode: %s\nDate: %s\nSubject: %s\n" % (
@@ -505,7 +554,7 @@ def park(path, where, why=""):
     log("%s: %s %s" % (where, os.path.basename(path), why))
 
 
-def packets_of(path, conf):
+def packets_of(path, nets):
     """The parsed messages of an inbound file; Bad if the file or any member is unacceptable."""
     with open(path, "rb") as f:
         head = f.read(4)
@@ -527,29 +576,29 @@ def packets_of(path, conf):
                 total += len(data)
                 if len(data) > MAX_MEMBER or total > MAX_TOTAL:
                     raise Bad("member too large")
-                msgs += parse_packet(data, conf)
+                msgs += parse_packet(data, nets)
             return msgs
         if not path.lower().endswith(".pkt"):
             return None
         if size > MAX_MEMBER:
             raise Bad("packet too large")
-        return parse_packet(f.read(), conf)
+        return parse_packet(f.read(), nets)
 
 
-def cmd_toss(conf, min_age=MIN_AGE):
-    for e in sorted(os.scandir(conf["inbound"]), key=lambda e: e.name):
+def cmd_toss(nets, min_age=MIN_AGE):
+    for e in sorted(os.scandir(nets[0]["inbound"]), key=lambda e: e.name):
         # a future mtime (binkd keeps the hub's file time, sometimes hours ahead) is not a fresh file
         if not e.is_file(follow_symlinks=False) or 0 <= time.time() - e.stat(follow_symlinks=False).st_mtime < min_age:
             continue
         try:
-            msgs = packets_of(e.path, conf)
+            msgs = packets_of(e.path, nets)
         except (Bad, zipfile.BadZipFile, struct.error, OSError, RuntimeError, NotImplementedError) as x:
             park(e.path, "bad", str(x))
             continue
         if msgs is None:
             continue
         for m in msgs:
-            toss_msg(conf, *m)
+            toss_msg(*m)
         park(e.path, "done", "%d messages" % len(msgs))
 
 
@@ -646,33 +695,34 @@ def rewrite_marked(path, value):
     os.replace(tmp, path)
 
 
-def cmd_scan(conf):
+def cmd_scan(nets):
     host = os.environ.get("BBS_FIDO_HOST") or open("/etc/hostname").read().strip()
-    todo = []
-    for area, board in sorted(conf["area"].items()):
-        d = board_ok(board)
-        if not d:
-            continue
-        for fn in sorted(os.listdir(d)):
-            p = os.path.join(d, fn)
-            if not fn.endswith(".msg") or fn.startswith(".") or os.path.islink(p):
+    todo = {c["domain"]: [] for c in nets}
+    for conf in nets:
+        for area, board in sorted(conf["area"].items()):
+            d = board_ok(board)
+            if not d:
                 continue
-            h = headers_of(p)
-            uid = h.get("Msgid", "")
-            if ("Fido-Msgid" in h or "Deleted" in h or "@" in h.get("Author", "")
-                    or h.get("Node") != host or not UUID_RE.match(uid)):
-                continue
-            with open(p, "rb") as f:
-                raw = f.read()
-            i = raw.find(b"\n\n")
-            body = raw[i + 2:].decode("utf-8", "replace") if i >= 0 else ""
-            reply = None
-            par = h.get("Parent", "")
-            if UUID_RE.match(par):
-                for q in find_local(d, par):
-                    reply = headers_of(q).get("Fido-Msgid")
-            todo.append((p, area, h, body, reply, uid))
-    # Netmail checked by bbs-publish goes in the same hub packet (area None).
+            for fn in sorted(os.listdir(d)):
+                p = os.path.join(d, fn)
+                if not fn.endswith(".msg") or fn.startswith(".") or os.path.islink(p):
+                    continue
+                h = headers_of(p)
+                uid = h.get("Msgid", "")
+                if ("Fido-Msgid" in h or "Deleted" in h or "@" in h.get("Author", "")
+                        or h.get("Node") != host or not UUID_RE.match(uid)):
+                    continue
+                with open(p, "rb") as f:
+                    raw = f.read()
+                i = raw.find(b"\n\n")
+                body = raw[i + 2:].decode("utf-8", "replace") if i >= 0 else ""
+                reply = None
+                par = h.get("Parent", "")
+                if UUID_RE.match(par):
+                    for q in find_local(d, par):
+                        reply = headers_of(q).get("Fido-Msgid")
+                todo[conf["domain"]].append((p, area, h, body, reply, uid))
+    # Netmail checked by bbs-publish goes in the hub packet of the net of its zone (area None).
     nmout = os.path.join(STATE, "netmail", "out")
     for fn in sorted(os.listdir(nmout)) if os.path.isdir(nmout) else []:
         p = os.path.join(nmout, fn)
@@ -686,9 +736,16 @@ def cmd_scan(conf):
             raw = f.read()
         i = raw.find(b"\n\n")
         body = raw[i + 2:].decode("utf-8", "replace") if i >= 0 else ""
-        todo.append((p, None, h, body, h.get("Reply") or None, uuid.uuid4().hex))
-    if not todo:
-        return
+        zone = parse_addr(h["To-Addr"])[0]
+        conf = next((c for c in nets if c["addr"][0] == zone), nets[0])  # another zone: via fido.conf's hub, as before
+        todo[conf["domain"]].append((p, None, h, body, h.get("Reply") or None, uuid.uuid4().hex))
+    for conf in nets:
+        if todo[conf["domain"]]:
+            scan_out(conf, todo[conf["domain"]])
+
+
+def scan_out(conf, todo):
+    """One packet with the messages of one net, queued in that net's outbound for its hub."""
     hub = conf["hubaddr"]
     flo = os.path.join(conf["outbound"], "%04x%04x" % (hub[1], hub[2]))
     try:
@@ -747,10 +804,10 @@ def write_times(name, times):
     os.replace(path + ".new", path)
 
 
-def poll_next(now):
+def poll_next(now, sub):
     """Earliest time the hub may be called again (<= now: call now)."""
-    calls = sorted(t for t in read_times("poll-calls") if now - t < HUB_WINDOW)
-    nxt = max(read_times("poll-backoff") or [0])
+    calls = sorted(t for t in read_times(os.path.join(sub, "poll-calls")) if now - t < HUB_WINDOW)
+    nxt = max(read_times(os.path.join(sub, "poll-backoff")) or [0])
     if len(calls) >= HUB_MAX:
         nxt = max(nxt, calls[-HUB_MAX] + HUB_WINDOW)
     return nxt
@@ -761,48 +818,59 @@ def say(msg):
     print(msg)  # to the journal, which "bbs-admin fido poll" shows
 
 
-def cmd_poll(conf):
-    """Scan, one binkd session with the hub, toss. binkd.cfg is generated so fido.conf stays the one config."""
-    host = conf.get("hubhost", "")
-    if not HOSTPORT.match(host):
-        raise SystemExit("fido.conf: hubhost missing or bad (host or host:port)")
-    for k in ("password", "inbound", "outbound"):
-        if not CFGWORD.match(conf[k]):
-            raise SystemExit("fido.conf: %s must be one word without quotes" % k)
+def cmd_poll(nets):
+    """Scan, one binkd session with each hub, toss. binkd.cfg is generated so the fido
+    files stay the one config."""
+    for c in nets:
+        if not HOSTPORT.match(c.get("hubhost", "")):
+            raise SystemExit("%s: hubhost missing or bad (host or host:port)" % c["name"])
+        for k in ("password", "inbound", "outbound"):
+            if not CFGWORD.match(c[k]):
+                raise SystemExit("%s: %s must be one word without quotes" % (c["name"], k))
+    main = nets[0]
     tmp = os.path.join(STATE, "binkd-tmp")
     os.makedirs(tmp, exist_ok=True)
-    zone = conf["addr"][0]
-    cfg = "\n".join((
-        "domain fsxnet %s %d" % (conf["outbound"], zone),
-        "address %s@fsxnet" % conf["address"],
-        'sysname "%s"' % clean(conf["bbsname"]).replace('"', "'"),
-        'sysop "%s"' % clean(conf.get("sysop", "Sysop")).replace('"', "'"),
-        'location "%s"' % clean(conf.get("location", "NA")).replace('"', "'"),
-        "nodeinfo 115200,TCP,BINKP",
-        "inbound %s" % conf["inbound"],
-        "temp-inbound %s" % tmp,
-        "log %s" % os.path.join(STATE, "binkd.log"),
-        "loglevel 4",
+    cfg = "\n".join(
+        ["domain %s %s %d" % (c["domain"], c["outbound"], c["addr"][0]) for c in nets] + [
+            "address " + " ".join("%s@%s" % (c["address"], c["domain"]) for c in nets),
+            'sysname "%s"' % clean(main["bbsname"]).replace('"', "'"),
+            'sysop "%s"' % clean(main.get("sysop", "Sysop")).replace('"', "'"),
+            'location "%s"' % clean(main.get("location", "NA")).replace('"', "'"),
+            "nodeinfo 115200,TCP,BINKP",
+            "inbound %s" % main["inbound"],
+            "temp-inbound %s" % tmp,
+            "log %s" % os.path.join(STATE, "binkd.log"),
+            "loglevel 4"]
         # -md: refuse a session without CRAM-MD5, so the password never crosses the wire in clear text
-        "node %s@fsxnet -md %s %s" % (conf["hub"], host, conf["password"]), ""))
+        + ["node %s@%s -md %s %s" % (c["hub"], c["domain"], c["hubhost"], c["password"]) for c in nets] + [""])
     path = os.path.join(STATE, "binkd.cfg")
-    fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # holds the session password
+    fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # holds the session passwords
     with os.fdopen(fd, "w") as f:
         f.write(cfg)
     os.replace(path + ".new", path)
-    cmd_scan(conf)
+    cmd_scan(nets)
+    for c in nets:
+        poll_hub(c, path)
+    cmd_toss(nets, 0)  # binkd has exited and writes through temp-inbound: nothing in inbound is half-written
+
+
+def poll_hub(conf, path):
+    """One binkd call to the hub of one net, within that hub's limits (state/fido/<domain>/,
+    for fido.conf state/fido/ itself)."""
+    sub, pre = conf["state"], "poll %s" % conf["domain"] if conf["state"] else "poll"
+    os.makedirs(os.path.join(STATE, sub), exist_ok=True)
+    calls = os.path.join(sub, "poll-calls")
     now = int(time.time())
-    nxt = poll_next(now)
+    nxt = poll_next(now, sub)
     if nxt > now:
-        say("poll: hub limit, no call now; next allowed %s" % stamp(nxt))
-        cmd_toss(conf, 0)
+        say("%s: hub limit, no call now; next allowed %s" % (pre, stamp(nxt)))
         return
-    write_times("poll-calls", [t for t in read_times("poll-calls") if now - t < HUB_WINDOW] + [now])
+    write_times(calls, [t for t in read_times(calls) if now - t < HUB_WINDOW] + [now])
     blog = os.path.join(STATE, "binkd.log")
     start = os.path.getsize(blog) if os.path.exists(blog) else 0
     binkd = os.environ.get("BBS_FIDO_BINKD", "binkd")
     try:
-        r = subprocess.run([binkd, "-p", "-P", conf["hub"] + "@fsxnet", path], timeout=900,
+        r = subprocess.run([binkd, "-p", "-P", "%s@%s" % (conf["hub"], conf["domain"]), path], timeout=900,
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         rc = "binkd exit %d" % r.returncode
     except (OSError, subprocess.TimeoutExpired) as x:
@@ -816,15 +884,14 @@ def cmd_poll(conf):
     busy = "Polling too frequently" in out
     m = re.search(r"M_BSY: ?(.*)", out)
     if m and not busy:
-        log("poll: hub busy (%s), nothing sent; %s" % (m.group(1).strip()[:80], rc))
+        log("%s: hub busy (%s), nothing sent; %s" % (pre, m.group(1).strip()[:80], rc))
     elif ", failed, " in out:
-        log("poll: call failed, nothing sent; %s" % rc)
+        log("%s: call failed, nothing sent; %s" % (pre, rc))
     else:
-        log("poll: %s" % rc)
+        log("%s: %s" % (pre, rc))
     if busy:
-        write_times("poll-backoff", [now + HUB_BACKOFF])
-        say("poll: hub said M_BSY (polling too frequently); next allowed %s" % stamp(now + HUB_BACKOFF))
-    cmd_toss(conf, 0)  # binkd has exited and writes through temp-inbound: nothing in inbound is half-written
+        write_times(os.path.join(sub, "poll-backoff"), [now + HUB_BACKOFF])
+        say("%s: hub said M_BSY (polling too frequently); next allowed %s" % (pre, stamp(now + HUB_BACKOFF)))
 
 
 def main(argv):
@@ -838,8 +905,8 @@ def main(argv):
         return 0
     lock = open(os.path.join(STATE, ".lock"), "w")
     fcntl.flock(lock, fcntl.LOCK_EX)
-    conf = load_conf()
-    {"toss": cmd_toss, "scan": cmd_scan, "poll": cmd_poll}[argv[1]](conf)
+    nets = load_nets()
+    {"toss": cmd_toss, "scan": cmd_scan, "poll": cmd_poll}[argv[1]](nets)
     return 0
 
 
