@@ -1055,6 +1055,12 @@ board_label() {
         sharednews) printf 'Shared News' ;;
         whatsup) printf "What's up?!" ;;
         goodstuff) printf 'The Good Stuff' ;;
+        retro) printf 'Retro Computing' ;;
+        demoscene) printf 'Demo Scene' ;;
+        tinkering) printf "Computers 'n' Tinkering" ;;
+        airwaves) printf 'The Airwaves' ;;
+        meta) printf 'Meta (About The BBS)' ;;
+        sysopnotes) printf 'sysop-notes' ;;
         *) printf '%s' "$1" ;;
     esac
 }
@@ -1102,8 +1108,19 @@ board_desc() { # board_desc <name>
     fi
 }
 
-# Boards of one kind, in a fixed order. Public: The Pub, Shared News, What's up?!, The Good Stuff, then
-# the rest alphabetically; the news board has its own place in the main menu. Private:
+# Public boards with a fixed place, in menu order. The news board is not here: it has its
+# own place in the main menu.
+BOARDS_FIXED="general sharednews whatsup goodstuff retro demoscene tinkering airwaves meta"
+# Public boards shown under a letter after the numbered ones, not by number.
+board_key() { # board_key <name>: prints the letter, false for a numbered board
+    case $1 in
+        sysopnotes) printf S ;;
+        testboard) printf T ;;
+        *) return 1 ;;
+    esac
+}
+
+# Boards of one kind, in a fixed order. Public: BOARDS_FIXED, then the rest alphabetically. Private:
 # the boards the user is a member of. Fido: the fsxNet echo boards (meta/<b>.fido),
 # alphabetically, none when fido is off; they are not in Public. Fills the array named by $2.
 board_order() { # board_order public|private|fido <array>
@@ -1115,7 +1132,7 @@ board_order() { # board_order public|private|fido <array>
     # One stat for all boards, not one per board: each fork costs on a Pi Zero.
     [[ $kind != fido ]] && board_groups grp
     if [[ $kind == public ]]; then
-        for name in general sharednews whatsup goodstuff; do
+        for name in $BOARDS_FIXED; do
             d=$BBS_ROOT/boards/$name
             [[ -d $d && ! -L $d && -r $d && -x $d ]] && _out+=("$name")
         done
@@ -1129,7 +1146,7 @@ board_order() { # board_order public|private|fido <array>
             continue
         fi
         [[ $kind == fido ]] && continue
-        [[ $kind == public && $name =~ ^(general|sharednews|whatsup|goodstuff|news)$ ]] && continue
+        [[ $kind == public && " $BOARDS_FIXED news " == *" $name "* ]] && continue
         if [[ -n ${grp[$name]+x} ]]; then
             [[ ${grp[$name]} == bbsb-* ]] && priv=1 || priv=""
         else
@@ -1275,7 +1292,8 @@ B M P W: jump   G: log out" || return
 # One list of boards: Public boards, Private boards (only those you belong to), or the
 # fsxNet echo areas, which Public boards opens with E.
 board_menu() { # board_menu [public|private|fido]
-    local kind=${1:-public} boards b title fido=()
+    local kind=${1:-public} boards b title fido=() k
+    local -A bykey
     case $kind in
         private) title="Private boards" ;;
         fido) title="Echo areas" ;;
@@ -1287,7 +1305,17 @@ board_menu() { # board_menu [public|private|fido]
         redraw
         banner_header boards "$title" "[Q] Back"
         board_order "$kind" boards
-        [[ $kind == public ]] && board_order fido fido
+        bykey=() k=""
+        if [[ $kind == public ]]; then
+            board_order fido fido
+            # Lettered boards (board_key) leave the numbered list.
+            local -a numbered=()
+            for b in "${boards[@]}"; do
+                if k=$(board_key "$b"); then bykey[$k]=$b; else numbered+=("$b"); fi
+            done
+            boards=("${numbered[@]}")
+            k=""
+        fi
         local i=1
         # shortcut: one flat page; past ~15 echoes it needs paging or a split per network
         for b in "${boards[@]}"; do
@@ -1300,14 +1328,23 @@ board_menu() { # board_menu [public|private|fido]
         done
         (( ${#fido[@]} )) && { echo; menu_item E "Echo areas" "" "$( (( UNREAD_FIDO )) && echo '*')"; }
         echo
+        if (( ${#bykey[@]} )); then
+            for k in $(printf '%s\n' "${!bykey[@]}" | sort); do
+                b=${bykey[$k]}
+                menu_item "$k" "$(board_label "$b")" "" "$( [[ -n ${UNREAD[$b]:-} ]] && echo '*')"
+            done
+            echo
+            k=$(printf '%s' "${!bykey[@]}" | tr -d ' ')
+            k+=${k,,}
+        fi
         if [[ $kind == private ]]; then
             (( ${#boards[@]} )) || echo "You are not in any private boards yet."
             keyline "K) New board  R) All read  Q) Back"
         else
             keyline "R) All read   Q) Back"
         fi
-        menu_key "> " "$([[ $kind == private ]] && echo Kk)$( (( ${#fido[@]} )) && echo Ee)RrQq$(digit_keys "${#boards[@]}")" \
-"Number: open a board
+        menu_key "> " "$([[ $kind == private ]] && echo Kk)$( (( ${#fido[@]} )) && echo Ee)$k""RrQq$(digit_keys "${#boards[@]}")" \
+"Number$([[ -n $k ]] && echo ' or letter'): open a board
 $([[ $kind == private ]] && echo 'K: new board   ')$( (( ${#fido[@]} )) && echo 'E: echo areas   ')R: all read   Q: back
 B M P W: jump   G: log out" || return
         nav_key "$MKEY" && return
@@ -1316,10 +1353,10 @@ B M P W: jump   G: log out" || return
             [Kk]) new_private_board; continue ;;
             [Rr]) boards_all_read; continue ;;
             [Ee]) board_menu fido; UNREAD_STALE=1; [[ -n $nav_req ]] && return; continue ;;
-            [1-9]) read_num "${#boards[@]}" || continue ;;
-            *) continue ;;
+            [1-9]) read_num "${#boards[@]}" || continue; b=${boards[NUM - 1]} ;;
+            *) b=${bykey[${MKEY^^}]:-}; [[ -n $b ]] || continue ;;
         esac
-        board_view "${boards[NUM - 1]}"
+        board_view "$b"
         UNREAD_STALE=1   # reading may have moved the marks
         [[ -n $nav_req ]] && return
     done
@@ -1724,7 +1761,7 @@ board_view() {
             keyline "Space) More"
             keys+=" " first="Number: read (* = new)   Space: more"
         fi
-        if is_readonly "$board"; then
+        if no_posting "$board"; then
             keyline "Q) Back"
         elif manages "$board"; then
             keyline "N) New post   S) Members   Q) Back"
@@ -1745,7 +1782,7 @@ B M P W: jump   G: log out" || return
         case $MKEY in
             [Qq]) return ;;
             ' ') start=$next; continue ;;
-            [Nn]) is_readonly "$board" || compose "$board" ""; continue ;;
+            [Nn]) no_posting "$board" || compose "$board" ""; continue ;;
             [Ss]) manages "$board" && members_menu "$board"; continue ;;
             [1-9]) read_num "${#roots[@]}" || continue ;;
             *) continue ;;
@@ -1871,7 +1908,7 @@ post_actions() { # post_actions <board> <file>
     local author
     hdr_read "$f"
     author=${HDR[Author]-}
-    if [[ -z ${HDR[Deleted]-} ]] && ! is_readonly "$board"; then
+    if [[ -z ${HDR[Deleted]-} ]] && ! no_posting "$board"; then
         # $root is the thread being read, a local of _thread_view.
         if { ! thread_closed "$board" "$root" || is_sysop; }; then
             cmds+="R) Reply"; keys+=Rr hint+="R: reply"
@@ -2109,6 +2146,9 @@ manages() {
 
 # A read-only board has a .readonly marker in meta/. Only the news account posts there.
 is_readonly() { [[ -f $BBS_ROOT/meta/$1.readonly ]]; }
+# True when this user may not post on the board: read-only, or a .sysop board (meta/
+# <board>.sysop, only sysops start threads and reply) and the user is no sysop.
+no_posting() { is_readonly "$1" || { [[ -f $BBS_ROOT/meta/$1.sysop ]] && ! is_sysop; }; }
 # A fido board (fsxNet echomail) has a .fido marker: everyone posts (a day limit), nobody edits.
 is_fido() { [[ -f $BBS_ROOT/meta/$1.fido ]]; }
 

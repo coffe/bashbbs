@@ -70,7 +70,8 @@ check "no pins file: newest activity first" eq "$(head -n 1 "$root/o2.txt")" "ne
 mv "$root/pins.off" "$root/meta/general.pins"
 
 # Reply key
-keys() { root=$1; post_actions general "$1"; }
+# shellcheck disable=SC2034 # n and root are read by post_actions
+keys() { local n=1; root=$1; post_actions general "$1"; }
 f() { ls "$B"/*-"$1".msg; }
 as alice "$root/k1.txt" keys "$(f "$W")"
 check "closed: no Reply for a member" not grep -q "R) Reply" "$root/k1.txt"
@@ -81,6 +82,38 @@ as alice "$root/k3.txt" keys "$(f "$H")"
 check "open pin: Reply for a member" grep -q "R) Reply" "$root/k3.txt"
 as alice "$root/k4.txt" keys "$(f "$O")"
 check "unpinned: Reply and own Edit" grep -q "R) Reply  E) Edit" "$root/k4.txt"
+
+# Sysop board (meta/<board>.sysop): only sysops start threads and reply.
+mkdir -p "$root/boards/sysopnotes" "$root/boards/testboard"; : > "$root/meta/sysopnotes.sysop"
+SB=$root/boards/sysopnotes
+sn() { ls "$SB"/*.msg 2>/dev/null | wc -l; }
+spost() { local f=$root/in.$$
+    { printf 'Board: sysopnotes\nSubject: %s\n' "$2"; [[ -n ${3:-} ]] && printf 'Parent: %s\n' "$3"; printf '\nbody\n'; } > "$f"
+    lib handle_post "$f" "bbs-$1"; }
+spost alice "hello"
+check "sysop board: thread from a member is rejected" eq "$(sn)" 0
+spost coffe "note"; SN=$(ls "$SB"/*.msg); SN=${SN##*/}; SN=${SN%.msg}; SN=${SN#*-}
+check "sysop board: sysop starts a thread" eq "$(sn)" 1
+spost alice "Re" "$SN"
+check "sysop board: reply from a member is rejected" eq "$(sn)" 1
+spost coffe "Re" "$SN"
+check "sysop board: sysop replies" eq "$(sn)" 2
+# shellcheck disable=SC2034 # n and root are read by post_actions
+skeys() { local n=1 root=$1; post_actions sysopnotes "$1"; }
+as alice "$root/s1.txt" skeys "$(ls "$SB"/*-"$SN".msg)"
+check "sysop board: no Reply for a member" not grep -q "R) Reply" "$root/s1.txt"
+as coffe "$root/s2.txt" skeys "$(ls "$SB"/*-"$SN".msg)"
+check "sysop board: Reply for a sysop" grep -q "R) Reply" "$root/s2.txt"
+as alice "$root/s3.txt" board_view sysopnotes
+check "sysop board: no New post for a member" not grep -q "N) New post" "$root/s3.txt"
+as coffe "$root/s4.txt" board_view sysopnotes
+check "sysop board: New post for a sysop" grep -q "N) New post" "$root/s4.txt"
+
+# Public boards list: numbered boards, then lettered sysop-notes (S) and testboard (T).
+as alice "$root/m.txt" board_menu public
+check "board list: lettered boards" grep -q "^S) sysop-notes" "$root/m.txt"
+check "board list: testboard under T" grep -q "^T) testboard" "$root/m.txt"
+check "board list: The Pub is 1, nothing else numbered" eq "$(grep -c '^[0-9]) ' "$root/m.txt")" 1
 
 echo "pins_test: $pass passed, $fail failed (log: $log)"
 exit $(( fail > 0 ))

@@ -97,7 +97,9 @@ install -m 0644 "$src/lib/keys-common.sh" /usr/local/lib/bashbbs/keys-common.sh
 # Data layout. Users never write into boards/ or keys/ directly.
 install -d -m 0755 /srv/bashbbs /srv/bashbbs/home /srv/bashbbs/keys /srv/bashbbs/users
 install -d -m 0755 /srv/bashbbs/boards/general /srv/bashbbs/boards/sharednews /srv/bashbbs/boards/whatsup \
-    /srv/bashbbs/boards/goodstuff
+    /srv/bashbbs/boards/goodstuff /srv/bashbbs/boards/retro /srv/bashbbs/boards/demoscene \
+    /srv/bashbbs/boards/tinkering /srv/bashbbs/boards/airwaves /srv/bashbbs/boards/meta \
+    /srv/bashbbs/boards/sysopnotes
 # One-line descriptions for the board menu. A description already there is kept.
 board_desc_seed() { [[ -d /srv/bashbbs/boards/$1 && ! -e /srv/bashbbs/boards/$1/.desc ]] \
     && printf '%s\n' "$2" > "/srv/bashbbs/boards/$1/.desc" && chmod 0644 "/srv/bashbbs/boards/$1/.desc"; return 0; }
@@ -105,6 +107,12 @@ board_desc_seed general "General chat. Pull up a chair!"
 board_desc_seed sharednews "News and links shared by users."
 board_desc_seed whatsup "Demoparties, events and meetups."
 board_desc_seed goodstuff "Books, music and film. One thread per tip."
+board_desc_seed retro "Old computers, consoles and software."
+board_desc_seed demoscene "Demos, intros, tracker music and pixel art."
+board_desc_seed tinkering "Hardware, code and things you build."
+board_desc_seed airwaves "Radio, LoRa, Meshtastic and anything on the air."
+board_desc_seed meta "About this BBS: ideas, questions and bugs."
+board_desc_seed sysopnotes "Notes from the sysop."
 board_desc_seed testboard "A place for testing things."
 
 # Maildir folders for every existing account. Only accounts that already have a
@@ -181,6 +189,8 @@ install -d -m 0755 /srv/bashbbs/meta
 # News board: public to read, posted to only by the news account (.readonly marker).
 install -d -m 0755 /srv/bashbbs/boards/news
 [[ -e /srv/bashbbs/meta/news.readonly ]] || install -m 0644 /dev/null /srv/bashbbs/meta/news.readonly
+# sysop-notes: public to read, only sysops start threads and reply (.sysop marker).
+[[ -e /srv/bashbbs/meta/sysopnotes.sysop ]] || install -m 0644 /dev/null /srv/bashbbs/meta/sysopnotes.sysop
 
 # Drop folder: members of group bbsdrop add .txt files for the news board.
 # Rejected files go to drop/rejected. News older than 14 days is removed by bbs-drop.

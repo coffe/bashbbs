@@ -8,6 +8,16 @@ Public boards are open to every user. Some you will find:
 - Shared News: interesting links with a line about why.
 - What's up?!: upcoming events and things going on.
 - The Good Stuff: books, music and film. Start a new thread for each tip.
+- Retro Computing: old computers, consoles and software.
+- Demo Scene: demos, intros, tracker music and pixel art.
+- Computers 'n' Tinkering: hardware, code and things you build.
+- The Airwaves: radio, LoRa, Meshtastic and anything on the air.
+- Meta (About The BBS): ideas, questions and bugs about this BBS.
+- S) sysop-notes: notes from the sysop. Only the sysop writes there.
+- T) testboard: try things out here.
+
+Each board is a fixed topic. Start a new thread for each new thing you
+want to talk about.
 
 Private boards are for invited people only. Press K in the board list to
 start one. You own it and decide who may join. Other users cannot see it

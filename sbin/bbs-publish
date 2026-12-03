@@ -436,6 +436,8 @@ handle_post() { # handle_post <file> <owner account>
     fi
     # A read-only board (the news board) takes posts only from the news account.
     if [[ -f $META/$board.readonly && $owner != bbs-news ]]; then return 1; fi
+    # A sysop board (meta/<board>.sysop) takes threads and replies only from sysops.
+    if [[ -f $META/$board.sysop ]] && ! is_sysop "${owner#bbs-}"; then return 1; fi
     # A fido board (fsxNet echomail) goes out under the node's name: a day limit per user.
     local fido="" day
     if [[ -f $META/$board.fido ]]; then
