@@ -1,0 +1,96 @@
+#!/bin/bash
+# Moves a thread (the root post and every reply below it) from one board to another.
+# Run as root. Read marks in home/*/.bashbbs-read follow the thread, and a pin of it
+# on the old board (meta/<from>.pins) is dropped.
+#   bbs-move-thread <from> <to> <root msgid>
+# Echo boards (meta/<b>.fido), read-only boards (meta/<b>.readonly) and private boards
+# (group bbsb-*) are refused: an echo is shared with other BBSes, and a move must not
+# show private posts to others.
+# A tar.gz of every file it changes is written first, to BBS_BACKUP or by default
+# ~<sudo user>/bashbbs-bak-move-<from>-<to>-<time>.tgz.
+# Edits and deletes wait: the move holds state/news.lock, like bbs-publish does for them.
+# New posts are not locked out, so a reply that lands in <from> during the move is
+# moved after it (it is not in the backup; nothing of it was changed).
+# Test hooks: BBS_ROOT moves the whole tree; BBS_LOCK_WAIT sets the flock timeout.
+set -euo pipefail
+umask 022
+
+BBS_ROOT=${BBS_ROOT:-/srv/bashbbs}
+LOCK_WAIT=${BBS_LOCK_WAIT:-30}
+NAME_RE='^[a-z0-9_-]{1,32}$'
+UUID_RE='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+
+die() { echo "bbs-move-thread: $*" >&2; exit 1; }
+(( $# == 3 )) || { echo "usage: bbs-move-thread <from> <to> <root msgid>" >&2; exit 2; }
+from=$1 to=$2 root=$3
+[[ $from =~ $NAME_RE && $to =~ $NAME_RE && $from != "$to" ]] || die "bad board names"
+[[ $root =~ $UUID_RE ]] || die "bad msgid: $root"
+cd "$BBS_ROOT"
+for b in "$from" "$to"; do
+    [[ -d boards/$b && ! -L boards/$b ]] || die "no board: $b"
+    [[ ! -e meta/$b.fido ]] || die "$b is an echo board"
+    [[ ! -e meta/$b.readonly ]] || die "$b is read-only"
+    [[ $(stat -c %G "boards/$b") != bbsb-* ]] || die "$b is a private board"
+done
+
+exec 9>>state/news.lock
+flock -w "$LOCK_WAIT" 9 || die "state/news.lock is busy"
+
+# Msgid -> Parent and Msgid -> file for every post now on <from>.
+declare -A par file
+scan() {
+    local f id
+    par=() file=()
+    for f in boards/"$from"/*.msg; do
+        [[ -f $f ]] || continue
+        id=$(sed -n 's/^Msgid: //p;/^$/q' "$f")
+        par[$id]=$(sed -n 's/^Parent: //p;/^$/q' "$f")
+        file[$id]=$f
+    done
+}
+# Files on <from> in the thread: the ids in $thread and every post whose parent chain
+# reaches one of them. New ids join $thread; the files go to picked.
+thread=" $root "
+grow() {
+    local id ch=1
+    picked=()
+    while (( ch )); do
+        ch=0
+        for id in "${!par[@]}"; do
+            [[ $thread != *" $id "* && -n ${par[$id]} && $thread == *" ${par[$id]} "* ]] || continue
+            thread+="$id " ch=1
+        done
+    done
+    for id in "${!file[@]}"; do [[ $thread == *" $id "* ]] && picked+=("${file[$id]}"); done
+    return 0
+}
+
+scan
+[[ -n ${file[$root]:-} ]] || die "no post $root on $from"
+[[ -z ${par[$root]} ]] || die "$root is a reply, not a thread start"
+grow
+for f in "${picked[@]}"; do
+    [[ ! -e boards/$to/${f##*/} ]] || die "already on $to: ${f##*/}"
+done
+mapfile -t reads < <(grep -l -- "^$from $root " home/*/.bashbbs-read 2>/dev/null || true)
+pins=(); [[ -f meta/$from.pins ]] && grep -q -- "^$root " "meta/$from.pins" && pins=("meta/$from.pins")
+
+who=${SUDO_USER:-}
+if [[ -n ${BBS_BACKUP:-} ]]; then
+    bak=$BBS_BACKUP
+else
+    bak=$(getent passwd "${who:-root}" | cut -d: -f6)/bashbbs-bak-move-$from-$to-$(date +%Y%m%d-%H%M%S).tgz
+fi
+tar czf "$bak" "${picked[@]}" "${reads[@]}" "${pins[@]}"
+[[ -n $who ]] && chown "$who:" "$bak"
+
+n=0
+while (( ${#picked[@]} )); do
+    for f in "${picked[@]}"; do mv -n "$f" "boards/$to/"; [[ ! -e $f ]] || die "could not move $f"; done
+    n=$(( n + ${#picked[@]} ))
+    # A reply posted meanwhile is still on <from>: one more pass picks it up.
+    scan; grow
+done
+for r in "${reads[@]}"; do sed -i "s/^$from $root /$to $root /" "$r"; done
+(( ${#pins[@]} )) && sed -i "/^$root /d" "meta/$from.pins"
+echo "$from -> $to: $n posts, ${#reads[@]} read files, ${#pins[@]} pin; backup $bak"

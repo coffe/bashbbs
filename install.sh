@@ -63,6 +63,7 @@ install -m 0755 "$src/sbin/bbs-maildir" /usr/local/sbin/bbs-maildir
 install -m 0755 "$src/sbin/bbs-alias" /usr/local/sbin/bbs-alias
 install -m 0755 "$src/sbin/bbs-admin" /usr/local/sbin/bbs-admin
 install -m 0755 "$src/sbin/bbs-admin-apply" /usr/local/sbin/bbs-admin-apply
+install -m 0755 "$src/sbin/bbs-move-thread" /usr/local/sbin/bbs-move-thread
 install -m 0755 "$src/bin/bbs-health" /usr/local/sbin/bbs-health
 # Multiplayer Hisingen Hustle: a private dopewars server on this host, reached only through the menu.
 install -m 0644 "$src/etc/dopewars.nft" /usr/local/lib/bashbbs/dopewars.nft
