@@ -376,8 +376,11 @@ check "nets: packet password per net" bash -c "head -c 34 '$tpk' | tail -c 8 | g
 printf '#!/bin/sh\necho "$@" >> %s/M/args\ncase "$3" in *tqwnet) echo "? 1 Dec 10:00:00 [1] got M_BSY: Polling too frequently" >> %s/M/state/fido/binkd.log;; esac\n' "$top" "$top" > "$top/fakebinkd"
 BBS_ROOT=$top/M BBS_FIDO_HOST=hostm BBS_FIDO_BINKD=$top/fakebinkd python3 -I "$fido" poll >/dev/null
 cfg=$top/M/state/fido/binkd.cfg
-check "nets: poll calls each hub" test "$(cat "$top/M/args")" = "-p -P 21:1/100@fsxnet $cfg"$'\n'"-p -P 1337:1/100@tqwnet $cfg"
-check "nets: binkd.cfg has both domains, addresses and nodes" bash -c 'for k in "domain fsxnet $2/out 21" "domain tqwnet $2/out2 1337" "address 21:9/999@fsxnet 1337:3/999@tqwnet" "node 1337:1/100@tqwnet -md hub.example:24556 tqwpw"; do grep -qxF "$k" "$1" || exit 1; done' _ "$cfg" "$top/M"
+cfg2=$top/M/state/fido/tqwnet/binkd.cfg
+check "nets: poll calls each hub with its own config" test "$(cat "$top/M/args")" = "-p -P 21:1/100@fsxnet $cfg"$'\n'"-p -P 1337:1/100@tqwnet $cfg2"
+check "nets: each binkd.cfg knows only its own net" bash -c 'for k in "domain fsxnet $3/out 21" "address 21:9/999@fsxnet" "node 21:1/100@fsxnet -md net1.example:24554 secret"; do grep -qxF "$k" "$1" || exit 1; done
+    for k in "domain tqwnet $3/out2 1337" "address 1337:3/999@tqwnet" "node 1337:1/100@tqwnet -md hub.example:24556 tqwpw"; do grep -qxF "$k" "$2" || exit 1; done
+    ! grep -q tqw "$1" && ! grep -q "fsxnet\|secret" "$2" && test "$(stat -c %a "$2")" = 600' _ "$cfg" "$cfg2" "$top/M"
 check "nets: M_BSY of one hub backs off only that net" test -f "$top/M/state/fido/tqwnet/poll-backoff" -a ! -f "$top/M/state/fido/poll-backoff"
 check "nets: limit logged per net" grep -q 'poll tqwnet: hub said M_BSY' "$top/M/state/fido/fido.log"
 check "nets: state/fido/nets lists tag, zone, domain and name, readable" bash -c 'test "$(stat -c %a "$1")" = 644 && test "$(cat "$1")" = "$(printf "fsx\t21\tfsxnet\tfsxNet\ntqw\t1337\ttqwnet\ttqwnet")"' _ "$top/M/state/fido/nets"

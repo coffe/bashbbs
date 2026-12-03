@@ -5,7 +5,8 @@
   bbs-fido scan   new local posts of the configured boards -> one packet per net for its hub,
                   queued in that net's outbound (.flo)
   bbs-fido poll   scan, one binkd session with each hub ("hubhost"), toss
-                  (what bbs-fido.timer runs every 15 minutes; binkd.cfg is written from the fido files)
+                  (what bbs-fido.timer runs every 15 minutes; a binkd.cfg per net is written from
+                  the fido files: state/fido/binkd.cfg, state/fido/<domain>/binkd.cfg)
 
 Hub limits (Clearing Houz, Deon, 2026-03-24): at most 5 connects per 60 minutes per IP address,
 at most 2 at once. Every connect counts, refused ones too, and on 2026-11-18 the hub already said
@@ -841,37 +842,41 @@ def say(msg):
 
 
 def cmd_poll(nets):
-    """Scan, one binkd session with each hub, toss. binkd.cfg is generated so the fido
-    files stay the one config."""
+    """Scan, one binkd session with each hub, toss. Each net gets a binkd.cfg of its own, written
+    from the fido files: binkd -p calls every node with mail queued in a domain it knows, so a
+    shared config would call the other hubs too, past their limits."""
     for c in nets:
         if not HOSTPORT.match(c.get("hubhost", "")):
             raise SystemExit("%s: hubhost missing or bad (host or host:port)" % c["name"])
         for k in ("password", "inbound", "outbound"):
             if not CFGWORD.match(c[k]):
                 raise SystemExit("%s: %s must be one word without quotes" % (c["name"], k))
-    main = nets[0]
     tmp = os.path.join(STATE, "binkd-tmp")
     os.makedirs(tmp, exist_ok=True)
-    cfg = "\n".join(
-        ["domain %s %s %d" % (c["domain"], c["outbound"], c["addr"][0]) for c in nets] + [
-            "address " + " ".join("%s@%s" % (c["address"], c["domain"]) for c in nets),
-            'sysname "%s"' % clean(main["bbsname"]).replace('"', "'"),
-            'sysop "%s"' % clean(main.get("sysop", "Sysop")).replace('"', "'"),
-            'location "%s"' % clean(main.get("location", "NA")).replace('"', "'"),
+    paths = []
+    for c in nets:
+        os.makedirs(os.path.join(STATE, c["state"]), exist_ok=True)
+        cfg = "\n".join((
+            "domain %s %s %d" % (c["domain"], c["outbound"], c["addr"][0]),
+            "address %s@%s" % (c["address"], c["domain"]),
+            'sysname "%s"' % clean(c["bbsname"]).replace('"', "'"),
+            'sysop "%s"' % clean(c.get("sysop", "Sysop")).replace('"', "'"),
+            'location "%s"' % clean(c.get("location", "NA")).replace('"', "'"),
             "nodeinfo 115200,TCP,BINKP",
-            "inbound %s" % main["inbound"],
+            "inbound %s" % c["inbound"],
             "temp-inbound %s" % tmp,
             "log %s" % os.path.join(STATE, "binkd.log"),
-            "loglevel 4"]
-        # -md: refuse a session without CRAM-MD5, so the password never crosses the wire in clear text
-        + ["node %s@%s -md %s %s" % (c["hub"], c["domain"], c["hubhost"], c["password"]) for c in nets] + [""])
-    path = os.path.join(STATE, "binkd.cfg")
-    fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # holds the session passwords
-    with os.fdopen(fd, "w") as f:
-        f.write(cfg)
-    os.replace(path + ".new", path)
+            "loglevel 4",
+            # -md: refuse a session without CRAM-MD5, so the password never crosses the wire in clear text
+            "node %s@%s -md %s %s" % (c["hub"], c["domain"], c["hubhost"], c["password"]), ""))
+        path = os.path.join(STATE, c["state"], "binkd.cfg")
+        fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # holds the session password
+        with os.fdopen(fd, "w") as f:
+            f.write(cfg)
+        os.replace(path + ".new", path)
+        paths.append(path)
     cmd_scan(nets)
-    for c in nets:
+    for c, path in zip(nets, paths):
         poll_hub(c, path)
     cmd_toss(nets, 0)  # binkd has exited and writes through temp-inbound: nothing in inbound is half-written
 
@@ -880,7 +885,6 @@ def poll_hub(conf, path):
     """One binkd call to the hub of one net, within that hub's limits (state/fido/<domain>/,
     for fido.conf state/fido/ itself)."""
     sub, pre = conf["state"], "poll %s" % conf["domain"] if conf["state"] else "poll"
-    os.makedirs(os.path.join(STATE, sub), exist_ok=True)
     calls = os.path.join(sub, "poll-calls")
     now = int(time.time())
     nxt = poll_next(now, sub)
