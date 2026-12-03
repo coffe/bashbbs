@@ -6,6 +6,7 @@ Public boards are open to every user. Some you will find:
 - The Pub: general chat, say hello here.
 - Shared News: interesting links with a line about why.
 - What's up?!: upcoming events and things going on.
+- The Good Stuff: books, music and film. Start a new thread for each tip.
 
 Private boards are for invited people only. Press K in the board list to
 start one. You own it and decide who may join. Other users cannot see it

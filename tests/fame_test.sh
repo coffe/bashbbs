@@ -190,11 +190,11 @@ menu_run "$root/d3.txt" board_desc general
 check "board_desc: public without .desc is empty" eq "$(wc -c < "$root/d3.txt")" 0
 
 # 8. board_order.
-mkdir -p "$root"/boards/{sharednews,whatsup,zeta,alpha,mid}
+mkdir -p "$root"/boards/{sharednews,whatsup,goodstuff,zeta,alpha,mid}
 touch "$root/meta/mid.meta"
 bo_in() { local order; board_order "$1" order; echo "${order[*]}"; }
 bo() { menu_run "$root/bo.txt" bo_in "$1"; tr -d '\n' < "$root/bo.txt"; }
-check "board_order public: fixed three, then alphabetical, no news, no private" eq "$(bo public)" "general sharednews whatsup alpha pub zeta"
+check "board_order public: fixed four, then alphabetical, no news, no private" eq "$(bo public)" "general sharednews whatsup goodstuff alpha pub zeta"
 check "board_order private" eq "$(bo private)" "mid secret"
 
 # 9. A private board the user cannot read (no group access) is hidden. The real group
@@ -203,7 +203,7 @@ check "board_order private" eq "$(bo private)" "mid secret"
 if [[ $(id -u) != 0 ]]; then
     chmod 000 "$root/boards/secret"
     check "board_order private: unreadable board is not listed" eq "$(bo private)" "mid"
-    check "board_order public: unreadable board is not listed either" eq "$(bo public)" "general sharednews whatsup alpha pub zeta"
+    check "board_order public: unreadable board is not listed either" eq "$(bo public)" "general sharednews whatsup goodstuff alpha pub zeta"
     chmod 000 "$root/boards/mid"
     check "board_order private: empty when no private board is readable" eq "$(bo private)" ""
     plist() { redraw() { :; }; menu_key() { MKEY=q; return 0; }; board_menu private; }

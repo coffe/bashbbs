@@ -1054,6 +1054,7 @@ board_label() {
         general) printf 'The Pub' ;;
         sharednews) printf 'Shared News' ;;
         whatsup) printf "What's up?!" ;;
+        goodstuff) printf 'The Good Stuff' ;;
         *) printf '%s' "$1" ;;
     esac
 }
@@ -1101,7 +1102,7 @@ board_desc() { # board_desc <name>
     fi
 }
 
-# Boards of one kind, in a fixed order. Public: The Pub, Shared News, What's up?!, then
+# Boards of one kind, in a fixed order. Public: The Pub, Shared News, What's up?!, The Good Stuff, then
 # the rest alphabetically; the news board has its own place in the main menu. Private:
 # the boards the user is a member of. Fido: the fsxNet echo boards (meta/<b>.fido),
 # alphabetically, none when fido is off; they are not in Public. Fills the array named by $2.
@@ -1114,7 +1115,7 @@ board_order() { # board_order public|private|fido <array>
     # One stat for all boards, not one per board: each fork costs on a Pi Zero.
     [[ $kind != fido ]] && board_groups grp
     if [[ $kind == public ]]; then
-        for name in general sharednews whatsup; do
+        for name in general sharednews whatsup goodstuff; do
             d=$BBS_ROOT/boards/$name
             [[ -d $d && ! -L $d && -r $d && -x $d ]] && _out+=("$name")
         done
@@ -1128,7 +1129,7 @@ board_order() { # board_order public|private|fido <array>
             continue
         fi
         [[ $kind == fido ]] && continue
-        [[ $kind == public && $name =~ ^(general|sharednews|whatsup|news)$ ]] && continue
+        [[ $kind == public && $name =~ ^(general|sharednews|whatsup|goodstuff|news)$ ]] && continue
         if [[ -n ${grp[$name]+x} ]]; then
             [[ ${grp[$name]} == bbsb-* ]] && priv=1 || priv=""
         else
