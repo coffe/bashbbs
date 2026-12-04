@@ -392,6 +392,26 @@ check "nets: two nets in one zone are refused" refused "the same zone 21"
 sed -i 's/^hub 21:1\/101$/hub 1337:1\/100/' "$top/M/fido.d/tqwnet.conf"
 check "nets: a hub outside our zone is refused" refused "the hub must be in our zone"
 
+# --- areafix: netmail to AreaFix at the hub, area lines and boards follow
+setup F 21:9/999 21:1/100 hostf
+printf 'areafixpw afpw\nsysop Kris\n' >> "$top/F/fido.conf"
+af() { BBS_ROOT=$top/F python3 -I "$fido" areafix "$@"; }
+af +fsx_art -FSX_PLAIN %list >/dev/null
+fc=$top/F/fido.conf
+check "areafix: +TAG adds the area line once" test "$(grep -c '^area FSX_ART fsx_art$' "$fc")" = 1
+check "areafix: +TAG makes the board, .desc and .fido" bash -c 'test -d "$1/boards/fsx_art" -a -f "$1/meta/fsx_art.fido" && test "$(cat "$1/boards/fsx_art/.desc")" = FSX_ART' _ "$top/F"
+check "areafix: -TAG removes the area line, the rest stays" bash -c '! grep -q FSX_PLAIN "$1" && grep -qx "area FSX_GEN fsx_gen" "$1" && grep -qx "areafixpw afpw" "$1"' _ "$fc"
+check "areafix: -TAG makes the board read-only" test -f "$top/F/meta/plain.readonly"
+nm=$(cat "$top"/F/state/fido/netmail/out/*.msg)
+check "areafix: netmail to AreaFix at the hub with the areafix password" bash -c 'grep -qx "To-Name: AreaFix" <<<"$1" && grep -qx "To-Addr: 21:1/100" <<<"$1" && grep -qx "Subject: afpw" <<<"$1" && grep -qx "Author: Kris" <<<"$1"' _ "$nm"
+check "areafix: body has the commands in upper case" bash -c 'test "$(sed "1,/^\$/d" <<<"$1")" = "$(printf "+FSX_ART\n-FSX_PLAIN\n%%LIST")"' _ "$nm"
+af +FSX_ART >/dev/null; af -FSX_ART >/dev/null; af +FSX_ART >/dev/null
+check "areafix: unsubscribe then subscribe again: one line, writable" bash -c 'test "$(grep -c FSX_ART "$1")" = 1 && test ! -e "$2/meta/fsx_art.readonly"' _ "$fc" "$top/F"
+check "areafix: a bad command is refused" not af '+BAD TAG'
+check "areafix: a board that is no echo is refused" bash -c 'mkdir "$1/boards/fsx_x" && ! BBS_ROOT=$1 python3 -I "$2" areafix +FSX_X 2>/dev/null && ! grep -q FSX_X "$1/fido.conf"' _ "$top/F" "$fido"
+BBS_ROOT=$top/F BBS_FIDO_HOST=hostf python3 -I "$fido" scan
+check "areafix: scan sends the request" bash -c 'test "$(ls "$1/state/fido/netmail/sent" | wc -l)" = 4' _ "$top/F"
+
 echo "pass=$pass fail=$fail"
 rm -rf "$top"
 [[ $fail -eq 0 ]]

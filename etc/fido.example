@@ -6,6 +6,8 @@ hub 21:1/100
 # hubhost <host>[:port]: where binkd reaches the hub (bbs-fido poll writes state/fido/binkd.cfg from this file)
 hubhost net1.fsxnet.nz:24554
 password CHANGEME
+# areafixpw: the AreaFix password from the hub (default: password). Used by "bbs-fido areafix".
+#areafixpw CHANGEME
 bbsname Example BBS
 # sysop and location are optional (binkd session info)
 sysop Sysop

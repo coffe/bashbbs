@@ -7,6 +7,11 @@
   bbs-fido poll   scan, one binkd session with each hub ("hubhost"), toss
                   (what bbs-fido.timer runs every 15 minutes; a binkd.cfg per net is written from
                   the fido files: state/fido/binkd.cfg, state/fido/<domain>/binkd.cfg)
+  bbs-fido areafix [<domain>] +TAG -TAG %LIST ...
+                  netmail to AreaFix at the hub (default the net of fido.conf), sent with the
+                  next poll; the answer comes as netmail to the sysop. +TAG also adds the area
+                  line and the board (lower-case tag, .fido), -TAG removes the area line and
+                  makes the board read-only (posts stay)
 
 Hub limits (Clearing Houz, Deon, 2026-03-24): at most 5 connects per 60 minutes per IP address,
 at most 2 at once. Every connect counts, refused ones too, and on 2026-11-18 the hub already said
@@ -920,9 +925,104 @@ def poll_hub(conf, path):
         say("%s: hub said M_BSY (polling too frequently); next allowed %s" % (pre, stamp(now + HUB_BACKOFF)))
 
 
+ECHOTAG = re.compile(r"^[A-Z0-9][A-Z0-9._-]{0,35}$")
+AFCMD = re.compile(r"^%[A-Z]{1,16}$")
+
+
+def set_area(conf, tag, board):
+    """Writes the net's file with the area line of tag replaced by "area tag board", or
+    removed when board is None. Comments and every other line stay as they are."""
+    path = os.path.join(ROOT, conf["name"])
+    with open(path) as f:
+        lines = [l for l in f if not (l.split()[:1] == ["area"] and len(l.split()) > 1 and l.split()[1].upper() == tag)]
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    if board:
+        lines.append("area %s %s\n" % (tag, board))
+    with open(path + ".new", "w") as f:
+        f.writelines(lines)
+    os.chmod(path + ".new", os.stat(path).st_mode & 0o777)
+    os.replace(path + ".new", path)
+
+
+def echo_board(nets, conf, tag):
+    """The board of an echo: the one its area line names, else the tag in lower case. Makes
+    the board (.desc = the tag) and its .fido marker; an unsubscribed echo's .readonly goes."""
+    board = conf["area"].get(tag) or re.sub(r"[^a-z0-9_-]", "_", tag.lower())[:24]
+    if not BOARD.match(board):
+        raise SystemExit("areafix: %s gives no usable board name" % tag)
+    for c in nets:
+        for t, b in c["area"].items():
+            if b == board and (c is not conf or t != tag):
+                raise SystemExit("areafix: board %s is already the echo %s (%s)" % (board, t, c["name"]))
+    d, meta = os.path.join(ROOT, "boards", board), os.path.join(ROOT, "meta", board)
+    if os.path.lexists(d) and not os.path.isfile(meta + ".fido"):
+        raise SystemExit("areafix: board %s exists and is no echo" % board)
+    os.makedirs(d, 0o755, exist_ok=True)
+    if not os.path.exists(os.path.join(d, ".desc")):
+        with open(os.path.join(d, ".desc"), "w") as f:
+            f.write(tag + "\n")
+        os.chmod(os.path.join(d, ".desc"), 0o644)
+    open(meta + ".fido", "a").close()
+    os.chmod(meta + ".fido", 0o644)
+    if os.path.exists(meta + ".readonly"):
+        os.unlink(meta + ".readonly")
+    return board
+
+
+def cmd_areafix(nets, args):
+    """Netmail to the hub's AreaFix: +TAG links an echo, -TAG unlinks it, %LIST,
+    %HELP and the like are passed on. The hub answers by netmail to the sysop. +TAG also
+    adds the area line and the board here, -TAG removes the area line and makes the board
+    read-only (the posts stay). Sent with the next poll."""
+    conf = nets[0]
+    if args and args[0] in [c["domain"] for c in nets]:
+        conf = next(c for c in nets if c["domain"] == args.pop(0))
+    cmds = [a.upper() for a in args]
+    for a in cmds:
+        if not ((a[:1] in "+-" and ECHOTAG.match(a[1:])) or AFCMD.match(a)):
+            raise SystemExit("areafix: %s is not +TAG, -TAG or %%COMMAND" % a)
+    if not cmds:
+        raise SystemExit("usage: bbs-fido areafix [<domain>] +TAG|-TAG|%LIST|%HELP ...")
+    for a in cmds:
+        tag = a[1:]
+        if a[0] == "+":
+            board = echo_board(nets, conf, tag)
+            set_area(conf, tag, board)
+            conf["area"][tag] = board
+            print("%s: area %s -> board %s" % (conf["name"], tag, board))
+        elif a[0] == "-" and tag in conf["area"]:
+            board = conf["area"].pop(tag)
+            set_area(conf, tag, None)
+            ro = os.path.join(ROOT, "meta", board + ".readonly")
+            open(ro, "a").close()
+            os.chmod(ro, 0o644)
+            print("%s: area %s removed, board %s is now read-only" % (conf["name"], tag, board))
+    nmout = os.path.join(STATE, "netmail", "out")
+    os.makedirs(nmout, 0o700, exist_ok=True)
+    out = os.path.join(nmout, "%d-%s.msg" % (time.time(), uuid.uuid4()))
+    with open(out + ".tmp", "w") as f:
+        os.fchmod(f.fileno(), 0o600)
+        f.write("Author: %s\nDate: %s\nTo-Name: AreaFix\nTo-Addr: %s\nSubject: %s\n\n%s\n" % (
+            conf.get("sysop", "Sysop"), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            fmt_addr(conf["hubaddr"]), conf.get("areafixpw", conf["password"]), "\n".join(cmds)))
+    os.replace(out + ".tmp", out)
+    log("areafix %s: %s" % (conf["domain"], " ".join(cmds)))
+    print("AreaFix request to %s queued; it goes with the next poll (bbs-admin fido poll)."
+          " The answer comes as netmail to the sysop." % fmt_addr(conf["hubaddr"]))
+
+
 def main(argv):
+    if len(argv) > 2 and argv[1] == "areafix":
+        os.makedirs(STATE, exist_ok=True)
+        if not feature_on():
+            raise SystemExit("areafix: fido=off")
+        lock = open(os.path.join(STATE, ".lock"), "w")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        cmd_areafix(load_nets(), argv[2:])
+        return 0
     if len(argv) != 2 or argv[1] not in ("toss", "scan", "poll"):
-        print("usage: bbs-fido toss|scan|poll", file=sys.stderr)
+        print("usage: bbs-fido toss|scan|poll|areafix [<domain>] +TAG|-TAG|%LIST ...", file=sys.stderr)
         return 2
     for d in ("done", "bad", "out"):
         os.makedirs(os.path.join(STATE, d), exist_ok=True)
