@@ -28,7 +28,8 @@ bbs-publish, Postfix, Maildir, the post history and edit-post without new files:
 - `show_body`: show_post and wall_entry. Only a body with a `[ANSI WxH]` line runs
   Python; every other message goes the old way (safe, wrap_text, pipe_colours).
 - `art_compose`/`art_menu`: compose (not in echo areas) and mail_send (local mail,
-  not netmail): text in fse (`--allow-empty`), then S/A/E/P/Q. Mail text stays at
+  not netmail): text in fse (`--allow-empty --art`: ^T saves it and opens the art
+  editor at once, exit 3), then S/A/E/P/Q. Mail text stays at
   8192 bytes; with art 16000 in all.
 - `edit_post`: E edits text (`fse --text`) and art again (`ansiart.py --split`).
 - `wall_write`: T or A; bbs-publish `handle_wall` checks an art greeting with

@@ -97,6 +97,10 @@ pty_menu --step 'Subject: =>Only art\r' --step 'alone: Save=>\x1a' --step 'Cance
 check "compose: art alone, empty text first refused" eq "$(queued post)" $'Board: general\nSubject: Only art\n\n[ANSI 1x1]\n█\n[/ANSI]'
 check "compose: said there was nothing to send" has 'Nothing of your own' "$root/screen"
 rm -f "$root"/queue/incoming/*
+pty_menu --step 'Subject: =>Quick\r' --step 'T ANSI art=>Hi\x14' --step '^C menu=>\x06cX\x1a' \
+    --step 'Cancel=>s' --step 'Any key=>x' -- 'compose general ""'
+check "compose: ^T in the text editor goes to the art" eq "$(queued post)" $'Board: general\nSubject: Quick\n\nHi\n\n[ANSI 1x1]\n|12X\n[/ANSI]'
+rm -f "$root"/queue/incoming/*
 pty_menu --step 'Subject: =>Nope\r' --step 'alone: Save=>x\x1a' --step 'Cancel=>q' --step 'Any key=>x' -- 'compose general ""'
 check "compose: Q sends nothing" eq "$(queued post)" ""
 # edit_post E: text and art again; the art editor gets the old block

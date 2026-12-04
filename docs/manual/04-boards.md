@@ -41,8 +41,10 @@ Reading and writing:
   80 columns; the post text is the readable version on a narrow screen.
 - Colour codes from other BBS programs, like |14 for yellow (pipe codes),
   are shown in colour. With colour off they are left out.
-- ANSI art (when this board has it): after the text comes a menu, S) Send,
-  A) ANSI art, E) Edit text, P) Preview, Q) Cancel. A opens a small paint
+- ANSI art (when this board has it): the editor's top row shows ^T ANSI
+  art. Ctrl-T there keeps the text and opens the paint program at once.
+  After the text comes a menu, S) Send, A) ANSI art, E) Edit text,
+  P) Preview, Q) Cancel. A opens a small paint
   program, 79 columns by 22 rows: type to draw, arrows move, Ctrl-F and a
   digit 0-9 or A-F picks the colour, Ctrl-K and 0-7 the background,
   Ctrl-T turns block mode on: the bottom row shows the blocks, 1-0 draw

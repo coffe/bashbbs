@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """Full-screen editor for a board post or a mail (FSE).
 
-Usage: fse.py [--quote FILE | --text FILE] [--allow-empty] [--color] [--max-lines N] [--max-bytes N]
+Usage: fse.py [--quote FILE | --text FILE] [--allow-empty] [--art] [--color] [--max-lines N] [--max-bytes N]
   --quote FILE   start with FILE's text (after the header) as "> " lines, so the
                  reply can be written between them
   --text FILE    start with FILE's text, to edit it again (instead of --quote)
   --allow-empty  save also without own text (ANSI art can still follow)
+  --art          Ctrl-T saves and exits 3: the caller opens the ANSI art editor
   --color        quote lines in cyan
   --max-bytes N  save refuses a longer text (UTF-8, line ends included) and says so,
                  so the caller never has to throw a too-long text away
 Keys come from stdin, the screen goes to stderr (both the terminal), and the text
-goes to stdout. Exit 0: saved. Exit 1: cancelled, or the caller hung up.
+goes to stdout. Exit 0: saved. Exit 1: cancelled, or the caller hung up. Exit 3: saved,
+with --art and Ctrl-T.
 
 Keys: arrows, Home/End, PgUp/PgDn, Backspace, Delete, Enter, Ctrl-Y deletes a line,
 Enter on a line with only a dot saves (the dot is not kept), as in the line
@@ -38,6 +40,7 @@ import wrap  # noqa: E402
 MAX_LINES = 200   # the same as read_body's limit in menu.sh
 QUOTE_MAX = 150   # quoted lines, so there is room left to answer
 HELP = " . alone: Save  ^C Menu  ^Y Del line"
+HELP_ART = " . alone: Save  ^T ANSI art  ^C Menu  ^Y Del line"
 MENU = " S) Save  A) Abort  C) Continue"
 ESC_WAIT = 0.3    # seconds: an Esc with nothing after it is the Esc key
 
@@ -71,6 +74,7 @@ class Editor:
         self.max = max_lines
         self.max_bytes = None
         self.allow_empty = False  # --allow-empty: ANSI art can follow, so save without text
+        self.art = False          # --art: Ctrl-T saves and asks for the ANSI art editor
         self.menu = False
         self.note = ""
         self.last = ""            # the key before, for CR LF
@@ -224,6 +228,8 @@ class Editor:
             self.kill_line()
         elif k == "\x1a":
             return self.save()
+        elif k == "\x14" and self.art:
+            return "art" if self.save() else None
         elif k in ("esc", "\x03"):
             self.menu = True
         elif k == "\t":
@@ -255,7 +261,7 @@ class Editor:
         if self.menu:
             left = MENU
         else:
-            left = " " + self.note if self.note else HELP
+            left = " " + self.note if self.note else HELP_ART if self.art else HELP
         right = "%d/%d " % (self.y + 1, len(self.lines))
         room = self.cols - 1 - len(right)
         return left[:room].ljust(room) + right
@@ -382,6 +388,7 @@ def run(args):
     if "--max-bytes" in args:
         ed.max_bytes = int(args[args.index("--max-bytes") + 1])
     ed.allow_empty = "--allow-empty" in args
+    ed.art = "--art" in args
     if qfile:
         ed.lines = quote(qfile, ed.width) + ["", ""]
         ed.y = len(ed.lines) - 1
@@ -391,10 +398,11 @@ def run(args):
         text = "".join(c for c in text if (c >= " " or c == "\n") and c != "\x7f").rstrip("\n")
         ed.lines = wrap.wrap_keep_lines(text, ed.width) or [""]
         ed.y, ed.x = len(ed.lines) - 1, len(ed.lines[-1])
-    if session(ed) != "save":
+    done = session(ed)
+    if done not in ("save", "art"):
         return 1
     os.write(1, ed.text().encode("utf-8"))
-    return 0
+    return 3 if done == "art" else 0
 
 
 def session(ed):
@@ -530,6 +538,9 @@ def _selftest():
     e = Editor([], 5, 40)
     e.allow_empty = True
     assert e.key("\x1a") == "save" and e.text() == ""
+    assert e.key("\x14") is None and "ANSI" not in e.status()   # ^T only with --art
+    e.art = True
+    assert "^T ANSI art" in e.status() and e.key("\x14") == "art"
     print("fse.py selftest ok")
 
 
@@ -538,7 +549,7 @@ def main(args):
         _selftest()
         return 0
     if not (os.isatty(0) and os.isatty(2)):
-        sys.exit("usage: fse.py [--quote FILE | --text FILE] [--allow-empty] [--color] [--max-lines N] [--max-bytes N] (a terminal on stdin and stderr)")
+        sys.exit("usage: fse.py [--quote FILE | --text FILE] [--allow-empty] [--art] [--color] [--max-lines N] [--max-bytes N] (a terminal on stdin and stderr)")
     return run(args)
 
 

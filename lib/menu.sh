@@ -2147,9 +2147,21 @@ show_body() { # show_body <file> <width> [plain]
 # The text in the full-screen editor (it may stay empty), then art_menu. <dir> is an
 # empty mktemp -d; on Send its body file holds the message body. Fails on Cancel.
 art_compose() { # art_compose <dir> <text max bytes> <body max bytes> <subject> [message to quote]
-    fse_edit "$2" "${5:-}" --allow-empty > "$1/text" || return 1
     : > "$1/art"
+    art_text "$1" "$2" "${5:-}" || return 1
     art_menu "$@"
+}
+
+# The text in fse (--text: <dir>/text again) into <dir>/text. Its ^T ANSI art (exit 3)
+# saves the text and goes on to the art editor on <dir>/art. Fails when cancelled.
+art_text() { # art_text <dir> <text max bytes> [message to quote] [--text]
+    local d=$1 rc
+    fse_edit "$2" "${3:-}" ${4:+--text "$d/text"} --allow-empty --art > "$d/new"
+    rc=$?
+    (( rc == 0 || rc == 3 )) || return 1
+    mv -f "$d/new" "$d/text"
+    (( rc == 3 )) && art_py ansiedit --in "$d/art" > "$d/new" && mv -f "$d/new" "$d/art"
+    return 0
 }
 
 # After the text: S) Send  A) ANSI art  E) Edit text  P) Preview  Q) Cancel, until Send or
@@ -2173,7 +2185,7 @@ E: change the text   P: see it as others will   Q: throw it away" local || retur
                 else return 0; fi ;;
             [Qq]) return 1 ;;
             [Aa]) art_py ansiedit --in "$d/art" > "$d/new" && mv -f "$d/new" "$d/art" ;;
-            [Ee]) fse_edit "$2" "" --text "$d/text" --allow-empty > "$d/new" && mv -f "$d/new" "$d/text" ;;
+            [Ee]) art_text "$d" "$2" "" --text ;;
             [Pp])
                 printf 'Subject: %s\nAuthor: %s\nDate: %s\n\n' "$4" "$me" "$(date -R)" > "$d/show"
                 cat "$d/body" >> "$d/show"
