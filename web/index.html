@@ -140,9 +140,14 @@
     <h3>Apply</h3>
     <form id="apply" action="/apply.cgi" method="post" novalidate>
       <div class="field">
-        <label for="name">Name</label>
-        <input id="name" name="name" required maxlength="16" pattern="[a-zA-ZåäöÅÄÖ0-9 ^/._!\-]{1,16}" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="name-hint">
-        <p class="hint" id="name-hint">Up to 16 characters: letters, digits, space and ^ / . _ ! -, e.g. EALL/HT. You log in with it in lowercase letters and digits only (eallht), which must be 3 to 9 characters and start with a letter.</p>
+        <label for="name">Login</label>
+        <input id="name" name="name" required maxlength="9" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="name-hint">
+        <p class="hint" id="name-hint">What you type to log in: 3 to 9 lowercase letters and digits, starting with a letter, for example <code>eall</code>.</p>
+      </div>
+      <div class="field">
+        <label for="handle">Handle <span class="opt">(optional)</span></label>
+        <input id="handle" name="handle" maxlength="16" autocomplete="nickname" spellcheck="false" aria-describedby="handle-hint">
+        <p class="hint" id="handle-hint" aria-live="polite">The name others see on the BBS, for example <code>EALL/HT</code>. Up to 16 characters: capitals, å ä ö, digits, space and ^ / . _ ! -. Leave it empty to show as your login. You can change it later.</p>
       </div>
       <div class="field">
         <label for="key">Public key</label>
@@ -172,7 +177,7 @@
 
 <section id="connect" aria-labelledby="connect-h">
   <h2 id="connect-h">Connect</h2>
-  <p>Once you're approved, open the same terminal and type this, with your name instead of <code>NAME</code>:</p>
+  <p>Once you're approved, open the same terminal and type this, with your login instead of <code>NAME</code> (the login, not the handle):</p>
   <div class="cmd-row">
     <pre id="sshcmd">ssh -p 6464 NAME@bbs.piewpiew.se</pre>
     <button type="button" id="copy" data-copy="ssh -p 6464 NAME@bbs.piewpiew.se">Copy</button>
@@ -269,7 +274,7 @@
     copy.addEventListener('click', function () {
       navigator.clipboard.writeText(copy.dataset.copy).then(function () {
         copy.textContent = 'Copied';
-        status.textContent = 'Copied. Paste it in your terminal and swap NAME for your name.';
+        status.textContent = 'Copied. Paste it in your terminal and swap NAME for your login.';
         setTimeout(function () { copy.textContent = 'Copy'; }, 2000);
       });
     });
@@ -279,26 +284,29 @@
   var form = document.getElementById('apply');
   var name = document.getElementById('name'), nameHint = document.getElementById('name-hint');
   var key = document.getElementById('key'), keyHint = document.getElementById('key-hint');
-  var nameText = nameHint.innerHTML, keyText = keyHint.innerHTML;
-  var NAME_RE = /^[a-z][a-z0-9]{2,8}$/, SHOWN_RE = /^[a-zA-ZåäöÅÄÖ0-9 ^\/._!-]{1,16}$/;
+  var handle = document.getElementById('handle'), handleHint = document.getElementById('handle-hint');
+  var nameText = nameHint.innerHTML, keyText = keyHint.innerHTML, handleText = handleHint.innerHTML;
+  var NAME_RE = /^[a-z][a-z0-9]{2,8}$/, HANDLE_RE = /^[a-zA-ZåäöÅÄÖ0-9 ^\/._!-]{1,16}$/;
   var KEY_RE = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com) [A-Za-z0-9+\/]+={0,3}( .*)?$/;
   function hint(el, cls, html) { el.className = 'hint' + (cls ? ' ' + cls : ''); el.innerHTML = html; }
   function checkName() {
     var v = name.value;
     if (!v) { hint(nameHint, '', nameText); return false; }
-    // Same as apply.cgi: the login is the name in lowercase letters and digits only.
-    v = v.trim();
-    var login = v.toLowerCase().replace(/å|ä/g, 'a').replace(/ö/g, 'o').replace(/[^a-z0-9]/g, '');
-    if (!SHOWN_RE.test(v) || /  /.test(v)) {
-      hint(nameHint, 'bad', 'Use up to 16 letters, digits, spaces and ^ / . _ ! - only.');
+    if (NAME_RE.test(v)) { hint(nameHint, 'ok', 'Looks good. You will log in as <code>' + v + '</code>.'); checkHandle(); return true; }
+    hint(nameHint, 'bad', 'Use 3 to 9 lowercase letters and digits, starting with a letter. ' +
+         'Capitals and characters like / go in Handle below.');
+    return false;
+  }
+  function checkHandle() { // optional; the text is shown only once it passed the check
+    var v = handle.value.trim(), n = name.value;
+    if (!v) { hint(handleHint, '', handleText); return true; }
+    if (!HANDLE_RE.test(v) || /  /.test(v)) {
+      hint(handleHint, 'bad', 'Use up to 16 letters, digits, spaces and ^ / . _ ! - only. No @.');
       return false;
     }
-    if (!NAME_RE.test(login)) {
-      hint(nameHint, 'bad', 'Your login would be <code>' + login + '</code>: it needs 3 to 9 letters and digits, starting with a letter.');
-      return false;
-    }
-    hint(nameHint, 'ok', 'Looks good. You will log in as <code>' + login + '</code>' +
-         (v !== login ? ' and show as <code>' + v + '</code>.' : '.'));
+    hint(handleHint, 'ok', NAME_RE.test(n)
+         ? 'You log in as <code>' + n + '</code> and others see <code>' + v + '</code>.'
+         : 'Others see <code>' + v + '</code>.');
     return true;
   }
   function checkKey() {
@@ -314,11 +322,13 @@
     return false;
   }
   name.addEventListener('input', checkName);
+  handle.addEventListener('input', checkHandle);
   key.addEventListener('input', checkKey);
   form.addEventListener('submit', function (ev) {
-    var okName = checkName(), okKey = checkKey();
-    if (!okName || !okKey) ev.preventDefault();
+    var okName = checkName(), okHandle = checkHandle(), okKey = checkKey();
+    if (!okName || !okHandle || !okKey) ev.preventDefault();
     if (!okName) { name.focus(); return; }
+    if (!okHandle) { handle.focus(); return; }
     if (!okKey) { key.focus(); return; }
   });
 })();

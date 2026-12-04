@@ -88,23 +88,27 @@ rm -f "$root/q.out"
 menu_run "$root/set2.txt" qset "a@b"
 check "H in Settings refuses @ before queueing" bash -c 'test ! -e "$1/q.out" && grep -q "Not allowed" "$2"' _ "$root" "$root/set2.txt"
 
-# --- apply.cgi: a handle at sign-up, the login made from it
+# --- apply.cgi: Login and an optional Handle at sign-up
 appdir=$root/apply; mkdir -p "$appdir"
-cgi() { # cgi <url-encoded name>: POST the form, print the status line
-    local body="name=$1&key=ssh-ed25519+AAAAC3NzaC1lZDI1NTE5AAAAItest&note=x"
+cgi() { # cgi <login> [<url-encoded handle>]: POST the form, print the status line
+    local body="name=$1&handle=${2-}&key=ssh-ed25519+AAAAC3NzaC1lZDI1NTE5AAAAItest&note=x"
     printf '%s' "$body" | BASHBBS_TEST=1 REQUEST_METHOD=POST CONTENT_LENGTH=${#body} \
         BBS_APP_DIR=$appdir BBS_USERS=$root/users BBS_RESERVED=$root/reserved python3 "$here/web/apply.cgi" | head -n 1
 }
-check "sign-up: EALL/HT accepted" eq "$(cgi 'EALL%2FHT')" "Status: 200 OK"
-check "sign-up: login eallht, handle EALL/HT" bash -c 'f=$(grep -l "^name=eallht$" "$1"/*.app) && grep -qx "handle=EALL/HT" "$f"' _ "$appdir"
-check "sign-up: Åsa B gives login asab" eq "$(cgi '%C3%85sa+B')" "Status: 200 OK"
-check "sign-up: Åsa B kept as the handle" bash -c 'grep -qx "handle=Åsa B" "$(grep -l "^name=asab$" "$1"/*.app)"' _ "$appdir"
-check "sign-up: plain login accepted" eq "$(cgi zzqqx)" "Status: 200 OK"
-check "sign-up: a plain login has no handle line" bash -c '! grep -q "^handle=" "$(grep -l "^name=zzqqx$" "$1"/*.app)"' _ "$appdir"
-check "sign-up: @ refused" eq "$(cgi 'a%40bcd')" "Status: 400 Bad Request"
-check "sign-up: login part too short refused" eq "$(cgi 'AB%2F%2F')" "Status: 400 Bad Request"
-check "sign-up: reserved login refused (Root!)" eq "$(cgi 'Root%21')" "Status: 409 Conflict"
-check "sign-up: taken login refused (B.O.B)" eq "$(cgi 'B.O.B')" "Status: 409 Conflict"
+appfile() { grep -l "^name=$1$" "$appdir"/*.app; }
+check "sign-up: login eall2 with handle EALL/HT accepted" eq "$(cgi eall2 'EALL%2FHT')" "Status: 200 OK"
+check "sign-up: handle line stored" grep -qx "handle=EALL/HT" "$(appfile eall2)"
+check "sign-up: handle with å and space" eq "$(cgi asab '%C3%85sa+B')" "Status: 200 OK"
+check "sign-up: Åsa B stored" grep -qx "handle=Åsa B" "$(appfile asab)"
+check "sign-up: no handle, no handle line" bash -c '[[ $1 == "Status: 200 OK" ]] && ! grep -q "^handle=" "$2"' _ "$(cgi zzqqx)" "$(appfile zzqqx)"
+check "sign-up: handle equal to the login is dropped" bash -c '[[ $1 == "Status: 200 OK" ]] && ! grep -q "^handle=" "$2"' _ "$(cgi same1 same1)" "$(appfile same1)"
+check "sign-up: capitals in the login refused" eq "$(cgi Eall3)" "Status: 400 Bad Request"
+check "sign-up: / in the login refused" eq "$(cgi 'ea%2Fht')" "Status: 400 Bad Request"
+check "sign-up: @ in the handle refused" eq "$(cgi okname 'a%40b')" "Status: 400 Bad Request"
+check "sign-up: | in the handle refused" eq "$(cgi okname 'a%7C14b')" "Status: 400 Bad Request"
+check "sign-up: handle like a reserved name refused (Root!)" eq "$(cgi okname 'Root%21')" "Status: 409 Conflict"
+check "sign-up: handle like another login refused (B.O.B)" eq "$(cgi okname 'B.O.B')" "Status: 409 Conflict"
+check "sign-up: handle like your own login allowed (OK.NAME)" eq "$(cgi okname 'OK.NAME')" "Status: 200 OK"
 
 # --- bbs-fido: From name out, netmail to a handle in
 fido() { BBS_ROOT=$root BBS_FIDO_HOST=hosth python3 -I "$here/sbin/bbs-fido" "$@"; }
