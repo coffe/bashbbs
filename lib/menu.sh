@@ -1215,27 +1215,40 @@ board_order() { # board_order public|private|fido <array>
 # main menu when either has. Only boards the user can see are scanned (board_order). One
 # scan per visit: UNREAD_STALE is set when a menu opens and after a board was read, so
 # redraws do not scan again.
-UNREAD_STALE=1 UNREAD_PUB=0 UNREAD_PRIV=0 UNREAD_FIDO=0
+# A scan is one find (the posts of every visible board, with their mtimes) and, only when
+# that list, the read marks, the login time or the board kinds changed since the last scan,
+# the unread_boards awk: on a Pi Zero a test per file cost ~0.4 s and the awk ~0.2 s.
+UNREAD_STALE=1 UNREAD_PUB=0 UNREAD_PRIV=0 UNREAD_FIDO=0 UNREAD_KEY="" UNREAD_HIT=""
 declare -A UNREAD=()
 unread_refresh() {
-    local b f kind
-    local -a list=() posts=()
+    local b kind kinds="" data="" marks="" key
+    local -a list=() dirs=() hit=()
     local -A kind_of=()
     [[ $UNREAD_STALE == 1 ]] || return 0
     UNREAD=() UNREAD_PUB=0 UNREAD_PRIV=0 UNREAD_FIDO=0
     for kind in public private fido; do
         board_order "$kind" list
         for b in "${list[@]}"; do
-            kind_of[$b]=$kind
-            for f in "$BBS_ROOT/boards/$b"/*.msg; do
-                [[ -f $f && ! -L $f ]] && posts+=("$b"$'\t'"$f")
-            done
+            kind_of[$b]=$kind kinds+="$b:$kind "
+            dirs+=("$BBS_ROOT/boards/$b")
         done
     done
-    while IFS= read -r b; do
+    # Regular *.msg files only, as the glob plus [[ -f && ! -L ]] gave: "<dir>\t<file>\t<mtime>".
+    (( ${#dirs[@]} )) && data=$(find "${dirs[@]}" -maxdepth 1 -type f -name '*.msg' ! -name '.*' \
+        -printf '%H\t%p\t%T@\n' 2>/dev/null)
+    [[ -r $READ_FILE ]] && marks=$(<"$READ_FILE")
+    key="$BOARDS_SINCE ${me:-} $kinds"$'\n'"$marks"$'\n'"$data"
+    if [[ $key != "$UNREAD_KEY" ]]; then
+        UNREAD_HIT=""
+        [[ -n $data ]] && UNREAD_HIT=$(unread_boards <<< "$data")
+        UNREAD_KEY=$key
+    fi
+    [[ -n $UNREAD_HIT ]] && mapfile -t hit <<< "$UNREAD_HIT"
+    for b in "${hit[@]}"; do
+        b=${b##*/}
         UNREAD[$b]=1
         case ${kind_of[$b]-} in public) UNREAD_PUB=1 ;; private) UNREAD_PRIV=1 ;; fido) UNREAD_FIDO=1 ;; esac
-    done < <(((${#posts[@]})) && printf '%s\n' "${posts[@]}" | unread_boards)
+    done
     UNREAD_STALE=0
 }
 
@@ -1283,7 +1296,8 @@ unread_boards() {
             }
             if (marks != "") close(marks)
         }
-        ($1 "") != cur { if (n) scan(); cur = $1; n = 0; split("", at) }
+        { b = $1; sub(/.*\//, "", b) }   # a board name, or its directory (unread_refresh)
+        b != cur { if (n) scan(); cur = b; n = 0; split("", at) }
         { f = $2; n++; id[n] = ""; par[n] = ""; del[n] = 0; au[n] = ""
           while ((getline line < f) > 0 && line != "" && line != "\r") {
               if (line ~ /^Msgid:/) id[n] = hdr(line)

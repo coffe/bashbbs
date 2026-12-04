@@ -59,6 +59,19 @@ cache_test() {
     UNREAD_STALE=1; unread_refresh
     [[ -n ${UNREAD[whatsup]:-} ]] && echo cache-refresh
 }
+# A new visit runs the awk only when the posts, their mtimes or the read marks changed.
+awk_cache_test() {
+    local c=$BBS_ROOT/awk.count n   # unread_boards runs in $(...): count in a file
+    eval "real_$(declare -f unread_boards)"
+    unread_boards() { echo >> "$c"; real_unread_boards; }
+    n() { wc -l < "$c"; }
+    UNREAD_STALE=1; unread_refresh; UNREAD_STALE=1; unread_refresh
+    echo "same=$(n)"
+    touch -d @1500000900 "$BBS_ROOT/boards/whatsup/1500000020-w1.msg"
+    UNREAD_STALE=1; unread_refresh; echo "mtime=$(n)"
+    echo "general n1 1500000999" >> "$READ_FILE"
+    UNREAD_STALE=1; unread_refresh; echo "marks=$(n) general=${UNREAD[general]:-0}"
+}
 # unread_boards (one awk for all boards) against the per-board board_threads it replaced.
 parity() {
     local b f old="" new
@@ -103,6 +116,10 @@ check "read: main menu loses * when nothing is new" not has "$(printf '1' | lib 
 out=$(lib cache_test)
 check "cache: a redraw without a new visit keeps the old scan" has "$out" "cache-hold"
 check "cache: a new visit rescans and marks the new board" has "$out" "cache-refresh"
+out=$(lib awk_cache_test)
+check "cache: nothing changed, the awk runs once" has "$out" "same=1"
+check "cache: a changed post mtime runs the awk again" has "$out" "mtime=2"
+check "cache: new read marks run the awk again" has "$out" "marks=3 general=0"
 
 # 5. Parity: random boards with replies, deleted stubs, broken and looping parents, fsx and
 # own authors, read marks (some junk). The single awk must star the same boards.
