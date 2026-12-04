@@ -709,8 +709,11 @@ news_draw_list() {
         done
         news_rule
         printf 'Page %d of %d\n' "$pageno" "$pages"
-        keys=("[1-$((last - first))] Open" "[N] Next page" "[P] Prev page" "[J/K] Move" "[Enter] Open" "[Q] Back")
-        (( last > first )) || keys=("[Q] Back")
+        keys=("[1-$((last - first))] Open" "[N] Next page" "[P] Prev page" "[J/K] Move" "[Enter] Open")
+        (( last > first )) || keys=()
+        # cat: news_list's section (R marks it read); empty in a list of no section
+        [[ -n ${cat:-} ]] && keys+=("[R] All read")
+        keys+=("[Q] Back")
         news_pack "${keys[@]}" | news_keys
     }
 }
@@ -782,7 +785,7 @@ news_load_article() {
 news_read() {
     local -n _rctx=$1
     local pos=${2:-0} total=${#_rctx[@]} cur=-1 off=0
-    local win step maxoff pages page status hl
+    local win step maxoff pages page status hl sec
     local -a keys=()
     NEWS_POS=$pos
     (( total > 0 )) || return 0
@@ -794,7 +797,9 @@ news_read() {
             if news_mark_read "${_rctx[pos]}"; then news_load_article "${_rctx[pos]}" new
             else news_load_article "${_rctx[pos]}"; fi
         fi
-        keys=("[J] Next" "[K] Prev" "[Space] Read on" "[O] Link" "[Q] Back")
+        keys=("[J] Next" "[K] Prev" "[Space] Read on" "[O] Link")
+        valid_user "${me-}" && keys+=("[B] To board" "[M] Mail")
+        keys+=("[R] All read" "[Q] Back")
         mapfile -t keys < <(news_pack "${keys[@]}")
         hl=${#NEWS_HEAD[@]}
         win=$((NEWS_ROWS - hl - ${#keys[@]} - 5))
@@ -834,23 +839,91 @@ news_read() {
                 ;;
             PGUP) off=$((off - step)); (( off >= 0 )) || off=0 ;;
             O) news_show_link "${_rctx[pos]}" ;;
+            B) valid_user "${me-}" && news_share_board "${_rctx[pos]}" ;;
+            M) valid_user "${me-}" && news_share_mail "${_rctx[pos]}" ;;
+            R) sec=${NEWS_CAT[${_rctx[pos]}]-}
+               [[ -n $sec ]] && read_confirm "Mark $sec read? [y/N] " && news_cat_read "$sec" ;;
         esac
     done
+}
+
+# NEWS_LINK (http/https only, else empty) and NEWS_AID from an article's headers.
+news_link() { # news_link <id>
+    local f=${NEWS_PATH[$1]:-} line
+    NEWS_LINK= NEWS_AID=
+    if [[ -n $f && -f $f && ! -L $f ]]; then
+        while IFS= read -r line; do
+            line=${line%$'\r'}
+            [[ -n $line ]] || break
+            [[ $line == 'Link: '* ]] && NEWS_LINK=${line#Link: }
+            [[ $line == 'Article-Id: '* ]] && NEWS_AID=${line#Article-Id: }
+        done < "$f"
+    fi
+    [[ $NEWS_LINK =~ ^https?://[^[:space:]]+$ ]] || NEWS_LINK=
+    return 0
+}
+
+# ---- Sharing: an article to a board or by mail ---------------------------------
+# The article is the start text in the editor (COMPOSE_TEXT, read by fse_edit, read_body
+# and mail_body in lib/menu.sh); compose and mail_write do the rest as for any post or mail.
+
+# Write the article as plain text into <file>: title, source - date - section, link, a
+# blank line, the body. Cut at the last whole paragraph under <max> bytes, then a line
+# pointing at the link.
+news_share_text() { # news_share_text <id> <max bytes> <file>
+    local id=$1 max=$2 f=${NEWS_PATH[$1]:-} meta text tail LC_ALL=C
+    [[ -n $f && -f $f && ! -L $f ]] || return 1
+    news_link "$id"
+    meta=${NEWS_DATE[$id]:-}
+    [[ -n ${NEWS_SOURCE[$id]:-} ]] && meta="${NEWS_SOURCE[$id]} - $meta"
+    meta="$meta - ${NEWS_CAT[$id]:-}"
+    text=$({
+        printf '%s\n%s\n' "${NEWS_TITLE[$id]:-}" "$meta"
+        [[ -n $NEWS_LINK ]] && printf '%s\n' "$NEWS_LINK"
+        echo
+        sed '1,/^$/d' "$f" | head -c 16384
+    } | safe)
+    if (( ${#text} > max )); then
+        tail=$'\n\n[...]'
+        [[ -n $NEWS_LINK ]] && tail+=" Full article: $NEWS_LINK"
+        text=${text:0:max - ${#tail} - 1}
+        [[ $text == *$'\n\n'* ]] && text=${text%$'\n\n'*}
+        text+=$tail
+    fi
+    printf '%s\n' "$text" > "$3"
+}
+
+# B in the reader: the article to a board, Shared News unless another is named. Not
+# the news board, an echo area, a read-only board or one this user cannot open.
+news_share_board() { # news_share_board <id>
+    local b f
+    rline b "Board [sharednews] (/cancel stops): " || return 0
+    [[ $b == /cancel ]] && return 0
+    b=${b:-sharednews}
+    if ! [[ $b =~ ^[a-z0-9][a-z0-9_-]*$ && -d $BBS_ROOT/boards/$b && -r $BBS_ROOT/boards/$b && -x $BBS_ROOT/boards/$b ]] ||
+        [[ $b == news ]] || is_fido "$b" || no_posting "$b"; then
+        echo "You cannot post there."; pause; return 0
+    fi
+    f=$(mktemp) || return 0
+    if news_share_text "$1" 14000 "$f"; then
+        COMPOSE_TEXT=$f compose "$b" "" "$(printf '%s' "${NEWS_TITLE[$1]:-}" | head -c 100)"
+    fi
+    rm -f "$f"
+}
+
+# M in the reader: the article by mail (the text at most 8192 bytes, so 7000 of article).
+news_share_mail() { # news_share_mail <id>
+    local f
+    f=$(mktemp) || return 0
+    news_share_text "$1" 7000 "$f" && COMPOSE_TEXT=$f mail_write "" "${NEWS_TITLE[$1]:-}"
+    rm -f "$f"
 }
 
 # Show the article's link as text on its own lines, wrapped hard to W, and R for a
 # QR code when qrencode is there. The link is never opened.
 news_show_link() {
-    local f=${NEWS_PATH[$1]:-} line link= aid= qr
-    if [[ -n $f && -f $f && ! -L $f ]]; then
-        while IFS= read -r line; do
-            line=${line%$'\r'}
-            [[ -n $line ]] || break
-            [[ $line == 'Link: '* ]] && link=${line#Link: }
-            [[ $line == 'Article-Id: '* ]] && aid=${line#Article-Id: }
-        done < "$f"
-    fi
-    [[ $link =~ ^https?://[^[:space:]]+$ ]] || link=
+    local link aid qr
+    news_link "$1"; link=$NEWS_LINK aid=$NEWS_AID
     # The QR code points at web/n.cgi, which redirects: a short link keeps the code
     # small enough for 24 rows whatever the article's link is.
     qr=$link

@@ -2112,11 +2112,14 @@ delete_post() { # delete_post <board> <file>
 # them). Save refuses a text over max bytes. Fails when cancelled. fse_ok first.
 fse_ok() { [[ -t 0 && -t 2 && -r ${BBS_FSE:-$LIB/fse.py} ]]; }
 fse_edit() { # fse_edit <max bytes> [message to quote] [more fse.py options]
-    local fse=${BBS_FSE:-$LIB/fse.py} color=
+    local fse=${BBS_FSE:-$LIB/fse.py} color="" fstart=()
     (( COLOR )) && color=--color
+    # A start text (a shared news article) when nothing is quoted; an explicit --text
+    # in the options comes first and wins (fse reads the first).
+    [[ -n ${COMPOSE_TEXT:-} && -z ${2:-} ]] && fstart=(--text "$COMPOSE_TEXT")
     # Imported, not run by path, so the compiled module in __pycache__ is used.
     python3 -I -S -c 'import sys; sys.path.insert(0, sys.argv[1]); import fse; sys.exit(fse.main(sys.argv[2:]))' \
-        "${fse%/*}" --max-bytes "$1" ${2:+--quote "$2"} $color "${@:3}" | safe
+        "${fse%/*}" --max-bytes "$1" ${2:+--quote "$2"} $color "${@:3}" "${fstart[@]}" | safe
     return "${PIPESTATUS[0]}"
 }
 
@@ -2219,6 +2222,8 @@ read_body() { # read_body [post to quote]
         (( count > 200 )) && break
         printf '%s\n' "$line" | safe
     done
+    # A start text (a shared news article) follows the typed lines.
+    [[ -n ${COMPOSE_TEXT:-} ]] && { echo; safe < "$COMPOSE_TEXT"; }
     return 0
 }
 
@@ -2521,6 +2526,8 @@ mail_body() { # mail_body [message to quote]
         if (( total > 8192 )); then echo "Text: at most 8192 bytes." >&2; return 1; fi
         printf '%s\n' "$line" | safe
     done
+    # A start text (a shared news article, at most 7000 bytes) follows the typed lines.
+    [[ -n ${COMPOSE_TEXT:-} ]] && { echo; safe < "$COMPOSE_TEXT"; }
     return 0
 }
 

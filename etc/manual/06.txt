@@ -8,10 +8,11 @@ sorted into groups. It is read-only: you cannot post here.
   all. The main menu shows "(N new)" next to News.
 - New articles have a yellow * in the list and "(new)" after the headline.
   An article you open counts as read.
-- R marks everything read: in the group list all news, inside a group only
-  that group. On your first visit, news older than seven days already
-  counts as read.
-- If something is worth talking about, take it to the Boards, for example
-  Shared News.
+- R marks everything read: in the group list all news, inside a group (the
+  list or an article) only that group. On your first visit, news older than
+  seven days already counts as read.
+- B in an article takes it to a board for discussion: Enter for Shared News,
+  or name another board. M mails it to someone. The article is in the
+  editor as the start of your text: add your own words, cut what you like.
 
 News updates a few times a day, not live.
