@@ -12,7 +12,7 @@ Exit 1: aborted, or the caller hung up.
 Keys (plain keys and Ctrl letters only; ^A ^B ^S stay free for screen, tmux, XON):
   arrows, Home/End, PgUp/PgDn  move          a character   draws it in the colour
   ^F then 0-9 A-F  foreground                ^K then 0-7   background
-  ^T then 1-0      a block ░▒▓█▀▄▌▐■·        F1-F10        the same blocks
+  ^T               block mode on/off: 1-0 draw ░▒▓█▀▄▌▐■·   F1-F10  the same blocks
   Backspace, Del   erase                     ^Y            erase the row
   Enter            next row                  ^Z            save
   ^C or Esc        menu: Save, Preview, Abort, Continue
@@ -59,7 +59,8 @@ class Art:
         self.fg, self.bg = 7, 0
         self.rows, self.cols = rows, cols
         self.max_bytes = max_bytes
-        self.pending = None       # "fg", "bg" or "block": the key after ^F ^K ^T
+        self.pending = None       # "fg" or "bg": the key after ^F ^K
+        self.blocks = False       # ^T: the digits draw blocks until ^T again
         self.menu = self.preview = False
         self.note = ""
         self.last = ""            # the key before, for CR LF
@@ -92,8 +93,6 @@ class Art:
                 self.fg = HEX.index(low)
             elif p == "bg" and len(low) == 1 and low in HEX[:8]:
                 self.bg = HEX.index(low)
-            elif p == "block" and len(low) == 1 and low in NUMS:
-                self.put(BLOCKS[NUMS.index(low)])
             return None
         g = self.grid[self.y]
         if k == "\n" and last == "\r":  # a pasted CR LF is one line break
@@ -127,8 +126,12 @@ class Art:
             self.grid[self.y] = [ansiart.EMPTY] * self.w
         elif k in ("\r", "\n"):
             self.y, self.x = min(self.h - 1, self.y + 1), 0
-        elif k in ("\x06", "\x0b", "\x14"):
-            self.pending = {"\x06": "fg", "\x0b": "bg", "\x14": "block"}[k]
+        elif k in ("\x06", "\x0b"):
+            self.pending = {"\x06": "fg", "\x0b": "bg"}[k]
+        elif k == "\x14":
+            self.blocks = not self.blocks
+        elif self.blocks and len(k) == 1 and k in NUMS:
+            self.put(BLOCKS[NUMS.index(k)])
         elif len(k) > 1 and k[0] == "f" and k[1:].isdigit():
             self.put(BLOCKS[int(k[1:]) - 1])
         elif k == "\x1a":
@@ -161,10 +164,12 @@ class Art:
         elif self.pending == "bg":
             plain = " Background: " + " ".join(HEX[:8])
             left = " Background: " + " ".join(ansiart.sgr(15 if n < 7 else 0, n) + HEX[n] + REV for n in range(8))
-        elif self.pending == "block":
-            left = plain = " Block: " + " ".join(n + b for n, b in zip(NUMS, BLOCKS))
+        elif self.note:
+            left = plain = " " + self.note
+        elif self.blocks:
+            left = plain = " Blocks (^T off): " + " ".join(n + b for n, b in zip(NUMS, BLOCKS))
         else:
-            left = plain = " " + self.note if self.note else HELP
+            left = plain = HELP
         right = " %sAb%s %d,%d %d/%dB " % (ansiart.sgr(self.fg, self.bg), REV, self.x + 1, self.y + 1,
                                            len(self.block().encode("utf-8")) + 1, self.max_bytes)
         if vis(left) + vis(right) > room:
@@ -239,8 +244,12 @@ def _selftest():
             r = ed.key(k)
         return r
     e = Art(24, 80)
-    keys(e, "H", "i", "\x06", "C", "x", "\x0b", "1", " ", "\x14", "4", "\r", "f6", "\x06", "z", "|")
+    keys(e, "H", "i", "\x06", "C", "x", "\x0b", "1", " ", "\x14", "4", "\x14", "\r", "f6", "\x06", "z", "|")
     assert e.block() == "[ANSI 5x2]\nHi|12x|17 █\n|17|12▄||\n[/ANSI]", repr(e.block())
+    # block mode stays on until ^T again
+    b = Art(24, 80)
+    keys(b, "\x14", "1", "1", "\x06", "c", "4", "\x14", "1")
+    assert b.block() == "[ANSI 4x1]\n░░|12█1\n[/ANSI]" and not b.blocks, repr(b.block())
     # erase: Backspace, Del, ^Y; End goes past the last drawn cell
     keys(e, "\x7f", "del", "up", "end")
     assert e.block() == "[ANSI 5x2]\nHi|12x|17 █\n|17|12▄\n[/ANSI]" and e.x == 5, (e.block(), e.x)

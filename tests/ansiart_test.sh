@@ -93,7 +93,7 @@ pty_menu --step 'Subject: =>Art post\r' --step 'alone: Save=>Hi\x1a' --step 'Can
 check "compose: text and art queued" eq "$(queued post)" $'Board: general\nSubject: Art post\n\nHi\n\n[ANSI 1x1]\n|12X\n[/ANSI]'
 rm -f "$root"/queue/incoming/*
 pty_menu --step 'Subject: =>Only art\r' --step 'alone: Save=>\x1a' --step 'Cancel=>s' --step 'Cancel=>a' \
-    --step '^C menu=>\x14\x34\x1a' --step 'Cancel=>s' --step 'Any key=>x' -- 'compose general ""'
+    --step '^C menu=>\x14\x34\x14\x1a' --step 'Cancel=>s' --step 'Any key=>x' -- 'compose general ""'
 check "compose: art alone, empty text first refused" eq "$(queued post)" $'Board: general\nSubject: Only art\n\n[ANSI 1x1]\n█\n[/ANSI]'
 check "compose: said there was nothing to send" has 'Nothing of your own' "$root/screen"
 rm -f "$root"/queue/incoming/*

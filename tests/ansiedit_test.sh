@@ -25,7 +25,7 @@ check "ansiart selftest" python3 -I -S "$here/lib/ansiart.py" --selftest
 check "ansiedit selftest" python3 -I -S "$ed" --selftest
 
 want=$'[ANSI 3x2]\nHi|12x\n|17|14█▓\n[/ANSI]\nrc=0'
-drive --step '^C menu=>Hi\x06cx\r\x0b1\x06e\x1bOS\x143\x1a' -- "$root/run" "$root/out1"
+drive --step '^C menu=>Hi\x06cx\r\x0b1\x06e\x1bOS\x143\x14\x1a' -- "$root/run" "$root/out1"
 check "draws and saves" eq "$(cat "$root/out1")" "$want"
 check "screen has only its own escapes" python3 -c '
 import re, sys

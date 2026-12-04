@@ -40,7 +40,8 @@ bbs-publish, Postfix, Maildir, the post history and edit-post without new files:
 ## Editor (lib/ansiedit.py)
 
 Keys work in plain terminals (no Ctrl-digits; ^A ^B ^S left alone): Ctrl-F + 0-F
-foreground, Ctrl-K + 0-7 background, Ctrl-T + 1-0 or F1-F10 blocks `░▒▓█▀▄▌▐■·`,
+foreground, Ctrl-K + 0-7 background, Ctrl-T block mode on/off (1-0 then draw the
+blocks `░▒▓█▀▄▌▐■·` until Ctrl-T again; F1-F10 always draw them),
 Ctrl-Y erases a row, Ctrl-Z saves, Ctrl-C or Esc: Save, Preview, Abort, Continue.
 The terminal loop is fse.session(). A canvas is at most 79 x 22 cells; the process
 lives only while editing.
