@@ -1298,9 +1298,9 @@ unread_boards() {
 }
 
 # Set <key>=<epoch now> in ~/.bashbbs-seen, keeping the other lines (login=, boards=, wall=).
-seen_set() { # seen_set <key>: prints the epoch
-    local f=$HOME/.bashbbs-seen now rest
-    now=$(date +%s)
+seen_set() { # seen_set <key> [epoch]: prints the epoch (default now)
+    local f=$HOME/.bashbbs-seen now=${2:-} rest
+    [[ $now =~ ^[0-9]+$ ]] || now=$(date +%s)
     rest=$(grep -v "^$1=" "$f" 2>/dev/null)
     printf '%s\n' ${rest:+"$rest"} "$1=$now" > "$f" 2>/dev/null || true
     printf '%s' "$now"
@@ -3314,10 +3314,14 @@ main_menu() {
         unread_refresh
         redraw
         screen_header "BashBBS"
-        local un; un=$(mail_unread)
+        local un nn=""; un=$(mail_unread)
+        # New news (lib/news.sh news_new_ids), only for the section list.
+        if feature_on news && [[ -f $BBS_ROOT/meta/news.sections ]]; then
+            nn=$(news_new_ids count); [[ $nn =~ ^[1-9][0-9]*$ ]] && nn="($nn new)" || nn=""
+        fi
         menu_item 1 "Boards" "" "$( (( UNREAD_PUB || UNREAD_PRIV || UNREAD_FIDO )) && echo '*')"
         feat_item wall 2 "Wall"
-        feat_item news 3 "News"
+        feat_item news 3 "News" "" "$nn"
         feat_item fame 4 "Fame & Glory"
         menu_item 5 "Mail" "" "$( (( un > 0 )) && echo "($un unread)")"
         menu_item 6 "My Account"

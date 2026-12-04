@@ -457,28 +457,98 @@ news_load_index() {
     return 0
 }
 
+# ---- Read marks ---------------------------------------------------------------
+# Per user, in $HOME. ~/.bashbbs-seen holds news=<epoch> (everything up to then is read:
+# R in the section list, or seven days back at the first visit) and news-<cat>=<epoch>
+# (R in one section). ~/.bashbbs-news-read holds the Article-Ids opened since, one per
+# line. An article's time is the epoch of its file name, when this BBS published it, so
+# an article fetched late after an R still counts as new. New: newer than both floors
+# and not opened. news_new_ids is the only place that rule lives.
+declare -A NEWS_NEW=()
+
+# shellcheck disable=SC2120  # main_menu (lib/menu.sh) passes "count"
+news_new_ids() { # news_new_ids [count]: the ids of new articles, or with "count" how many
+    local -a cats=()
+    local idx=$BBS_ROOT/state/news-index.tsv
+    [[ -f $idx && -r $idx && ! -L $idx ]] || { [[ ${1:-} == count ]] && echo 0; return 0; }
+    mapfile -t cats < <(news_categories)
+    LC_ALL=C awk -F'\t' -v count="${1:-}" -v cats=" ${cats[*]} " -v now="$EPOCHSECONDS" \
+        -v base="$BBS_ROOT/boards/news/" -v seen="$HOME/.bashbbs-seen" -v readf="$HOME/.bashbbs-news-read" '
+        BEGIN {
+            floor["news"] = now - 604800    # until the first visit writes news=
+            while ((getline l < seen) > 0)
+                if (l ~ /^news(-[a-z][a-z0-9-]*)?=[0-9]+$/) { split(l, p, "="); floor[p[1]] = p[2] + 0 }
+            close(seen)
+            while ((getline l < readf) > 0)
+                if (length(l) == 64 && l ~ /^[0-9a-f]+$/) opened[l] = 1
+            close(readf)
+        }
+        # The same rows news_load_index keeps (news_path_ok).
+        NF >= 5 && length($1) == 64 && $1 ~ /^[0-9a-f]+$/ && $2 ~ /^[a-z][a-z0-9-]*$/ && index(cats, " " $2 " ") && index($5, base $2 "/") == 1 {
+            name = substr($5, length(base $2 "/") + 1)
+            if (name !~ /^[0-9]+-[0-9a-f-]+\.msg$/) next
+            ep = name; sub(/-.*/, "", ep); ep += 0
+            if (ep <= floor["news"] || ep <= floor["news-" $2] || ($1 in opened)) next
+            if (count == "count") c++; else print $1
+        }
+        END { if (count == "count") print c + 0 }' "$idx" 2>/dev/null
+}
+
+# NEWS_NEW from news_new_ids, after news_load_index. The first visit fixes the
+# seven-day floor; the opened list is cut back to indexed articles when it grows.
+news_read_state() {
+    local f=$HOME/.bashbbs-news-read id
+    local -a lines=()
+    grep -qs '^news=' "$HOME/.bashbbs-seen" || seen_set news "$(( EPOCHSECONDS - 604800 ))" >/dev/null
+    NEWS_NEW=()
+    while IFS= read -r id; do NEWS_NEW[$id]=1; done < <(news_new_ids)
+    [[ -f $f && ! -L $f ]] || return 0
+    mapfile -t lines < "$f"
+    (( ${#lines[@]} > 2 * ${#NEWS_ORDER[@]} + 100 )) || return 0
+    for id in "${lines[@]}"; do
+        if [[ $id =~ ^[0-9a-f]{64}$ && -n ${NEWS_PATH[$id]-} ]]; then printf '%s\n' "$id"; fi
+    done > "$f.$$" && mv -f "$f.$$" "$f"
+    return 0
+}
+
+# Mark an article read. 0 if it was new.
+news_mark_read() { # news_mark_read <id>
+    [[ $1 =~ ^[0-9a-f]{64}$ && -n ${NEWS_NEW[$1]-} ]] || return 1
+    unset 'NEWS_NEW[$1]'
+    printf '%s\n' "$1" >> "$HOME/.bashbbs-news-read" 2>/dev/null
+    return 0
+}
+
 # ---- Section list -------------------------------------------------------------
 
 # Entry point from board_view: the news board with a section marker.
 news_board() {
-    local i cat id n key
+    local i cat id n key nn
+    local -A tot=() new=()
     news_need_python || { pause; return 0; }
     while true; do
         news_width
         news_load_index
+        news_read_state
+        tot=() new=()
+        for id in "${NEWS_ORDER[@]}"; do
+            cat=${NEWS_CAT[$id]}
+            tot[$cat]=$(( ${tot[$cat]:-0} + 1 ))
+            [[ -n ${NEWS_NEW[$id]-} ]] && new[$cat]=$(( ${new[$cat]:-0} + 1 ))
+        done
         clear 2>/dev/null || printf '\033[H\033[2J'
         {
             paint HEAD NEWS; echo
             news_rule
             echo
+            printf '%25s %5s %6s\n' '' New Total
             i=1
             for cat in "${NEWS_CATS[@]}"; do
-                n=0
-                for id in "${NEWS_ORDER[@]}"; do
-                    [[ ${NEWS_CAT[$id]} == "$cat" ]] && n=$((n + 1))
-                done
+                n=${new[$cat]:-0}
+                printf -v nn '%5d' "$n"
+                (( n )) && paint_v nn ACC "$nn"
                 # Section names come from the config file: through safe, then framed.
-                printf '  %s  %s %3d\n' "$(paint KEY "$i")" "$(printf '%-20s' "$(printf '%s' "$cat" | safe)")" "$n"
+                printf '  %s  %s %s %6d\n' "$(paint KEY "$i")" "$(printf '%-20s' "$(printf '%s' "$cat" | safe)")" "$nn" "${tot[$cat]:-0}"
                 i=$((i + 1))
             done
             echo
@@ -487,11 +557,12 @@ news_board() {
                 echo
             fi
             news_rule
-            news_pack "[1-$((i - 1))] Open section" "[Q] Back" | news_keys
+            news_pack "[1-$((i - 1))] Open section" "[R] All read" "[Q] Back" | news_keys
         }
         news_getkey
         case $KEY in
             Q | EOF) return 0 ;;
+            R) read_confirm "Mark all news read? [y/N] " && { seen_set news >/dev/null; : > "$HOME/.bashbbs-news-read"; } 2>/dev/null ;;
             [1-9])
                 (( KEY >= 1 && KEY <= ${#NEWS_CATS[@]} )) || continue
                 news_category "${NEWS_CATS[KEY - 1]}"
@@ -507,15 +578,16 @@ news_category() {
     for id in "${NEWS_ORDER[@]}"; do
         [[ ${NEWS_CAT[$id]} == "$cat" ]] && ctx+=("$id")
     done
-    news_list ctx "$cat"
+    news_list ctx "$cat" "$cat"
 }
 
 # ---- Article list -------------------------------------------------------------
 
-# news_list CTXNAME TITLE: newest first, NEWS_PAGE entries per page.
+# news_list CTXNAME TITLE [CATEGORY]: newest first, NEWS_PAGE entries per page. With a
+# category, R marks it read.
 news_list() {
     local -n _lctx=$1
-    local title=$2 cur=0 total=${#_lctx[@]} page pages first last n
+    local title=$2 cat=${3:-} cur=0 total=${#_lctx[@]} page pages first last n
     while true; do
         news_width
         total=${#_lctx[@]}
@@ -529,6 +601,7 @@ news_list() {
         news_getkey
         case $KEY in
             Q | EOF) return 0 ;;
+            R) [[ -n $cat ]] && read_confirm "Mark $cat read? [y/N] " && news_cat_read "$cat" ;;
             N) (( page + 1 < pages )) && cur=$(((page + 1) * NEWS_PAGE)) ;;
             P) (( page > 0 )) && cur=$(((page - 1) * NEWS_PAGE)) ;;
             J) (( cur + 1 < total )) && cur=$((cur + 1)) ;;
@@ -540,6 +613,14 @@ news_list() {
                 ;;
         esac
     done
+}
+
+# R in a section: its floor moves to now, its articles leave NEWS_NEW.
+news_cat_read() { # news_cat_read <category>
+    local id
+    seen_set "news-$1" >/dev/null
+    for id in "${!NEWS_NEW[@]}"; do [[ ${NEWS_CAT[$id]-} == "$1" ]] && unset 'NEWS_NEW[$id]'; done
+    return 0
 }
 
 # First paragraph of an article body, as one line of at most ~300 characters.
@@ -566,8 +647,9 @@ news_first_para() {
 news_draw_list() {
     local -n _dctx=$1
     local title=$2 cur=$3 first=$4 last=$5 pageno=$6 pages=$7
-    local i n id meta lede iw=5 tw=$((NEWS_W - 5)) k idx line mark
+    local i n id meta lede iw=6 tw=$((NEWS_W - 6)) k idx line mark star nnew=0
     local -a raw=() F=() FL=() L=() keys=()
+    for id in "${_dctx[@]}"; do [[ -n ${NEWS_NEW[$id]-} ]] && nnew=$((nnew + 1)); done
     for ((i = first; i < last; i++)); do
         id=${_dctx[i]}
         meta=${NEWS_DATE[$id]:-}
@@ -592,7 +674,9 @@ news_draw_list() {
     fi
     clear 2>/dev/null || printf '\033[H\033[2J'
     {
-        paint HEAD "NEWS / $(printf '%s' "$title" | safe)"; echo
+        paint HEAD "NEWS / $(printf '%s' "$title" | safe)"
+        if (( nnew )); then printf '  %s of %d\n' "$(paint ACC "$nnew new")" "${#_dctx[@]}"
+        else printf '  %d\n' "${#_dctx[@]}"; fi
         news_rule
         echo
         if (( last <= first )); then
@@ -603,16 +687,18 @@ news_draw_list() {
             k=$(((i - first) * 3))
             mark=' '
             (( i == cur )) && mark='>'
-            # Title: number and marker on the first line, hanging indent after.
+            # Title: number, marker and a gold * when new on the first line, hanging indent after.
+            star=' '
+            [[ -n ${NEWS_NEW[${_dctx[i]}]-} ]] && paint_v star ACC '*'
             mapfile -t L <<< "${FL[k]:-}"
-            printf '%s %s  %s\n' "$([[ $mark == '>' ]] && paint KEY '>' || printf ' ')" "$(paint KEY "$((i - first + 1))")" "${L[0]:-}"
+            printf '%s %s %s %s\n' "$([[ $mark == '>' ]] && paint KEY '>' || printf ' ')" "$(paint KEY "$((i - first + 1))")" "$star" "${L[0]:-}"
             for ((n = 1; n < ${#L[@]}; n++)); do printf '%*s%s\n' "$iw" '' "${L[n]}"; done
             # Lede: two lines at most; the second ends in "..." if cut.
             mapfile -t L <<< "${FL[k + 1]:-}"
             if [[ -n ${L[0]:-} ]]; then
                 printf '%*s%s\n' "$iw" '' "${L[0]}"
                 if (( ${#L[@]} > 2 )); then
-                    news_ellipsis "${L[1]}" "$tw"
+                    news_ellipsis "${L[1]}" "$tw" "$iw"
                 elif (( ${#L[@]} == 2 )); then
                     printf '%*s%s\n' "$iw" '' "${L[1]}"
                 fi
@@ -629,21 +715,22 @@ news_draw_list() {
     }
 }
 
-# Print the line with " ..." appended, indented by 5, shortened by whole words
+# Print the line with " ..." appended, indented by $3 (5), shortened by whole words
 # so it still fits in width $2. LC_ALL=C makes ${#line} count bytes, which is
 # never below the visual width, so multi-byte text is cut a little early.
 news_ellipsis() {
-    local line=$1 w=$2
+    local line=$1 w=$2 in=${3:-5}
     local LC_ALL=C
     while (( ${#line} + 4 > w )) && [[ $line == *' '* ]]; do line=${line% *}; done
-    printf '     %s ...\n' "$line"
+    printf '%*s%s ...\n' "$in" '' "$line"
 }
 
 # ---- Article reader -----------------------------------------------------------
 
 # Load article $1 into NEWS_HEAD (title and meta lines) and NEWS_BODY (lines).
+# With $2 = new the title ends in a gold "(new)".
 news_load_article() {
-    local id=$1 f=${NEWS_PATH[$1]:-} meta
+    local id=$1 f=${NEWS_PATH[$1]:-} meta i
     local -a F=() out=()
     local line part=0
     NEWS_HEAD=() NEWS_BODY=()
@@ -662,7 +749,7 @@ news_load_article() {
     } | safe)
     mapfile -t out < <(
         {
-            printf '%s\n\n%s\n\n\001\n\n' "${F[0]:-(no subject)}" "${F[1]:-}"
+            printf '%s%s\n\n%s\n\n\001\n\n' "${F[0]:-(no subject)}" "${2:+ (new)}" "${F[1]:-}"
             (( ${#F[@]} > 2 )) && printf '%s\n' "${F[@]:2}"
         } | news_wrap "$NEWS_W"
     )
@@ -674,6 +761,13 @@ news_load_article() {
             NEWS_BODY+=("$line")
         fi
     done
+    if [[ -n ${2:-} ]] && (( COLOR )); then
+        for i in "${!NEWS_HEAD[@]}"; do
+            [[ ${NEWS_HEAD[i]} == *' (new)' || ${NEWS_HEAD[i]} == '(new)' ]] || continue
+            NEWS_HEAD[i]="${NEWS_HEAD[i]%(new)}$(paint ACC '(new)')"
+            break
+        done
+    fi
     # Drop leading and trailing blank lines of the body.
     while (( ${#NEWS_BODY[@]} > 0 )) && [[ -z ${NEWS_BODY[0]} ]]; do NEWS_BODY=("${NEWS_BODY[@]:1}"); done
     while (( ${#NEWS_BODY[@]} > 0 )) && [[ -z ${NEWS_BODY[-1]} ]]; do unset 'NEWS_BODY[-1]'; done
@@ -697,7 +791,8 @@ news_read() {
         if (( pos != cur )); then
             cur=$pos off=0
             NEWS_POS=$pos
-            news_load_article "${_rctx[pos]}"
+            if news_mark_read "${_rctx[pos]}"; then news_load_article "${_rctx[pos]}" new
+            else news_load_article "${_rctx[pos]}"; fi
         fi
         keys=("[J] Next" "[K] Prev" "[Space] Read on" "[O] Link" "[Q] Back")
         mapfile -t keys < <(news_pack "${keys[@]}")
