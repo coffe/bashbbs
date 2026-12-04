@@ -45,9 +45,10 @@ news_width() {
     return 0
 }
 
-# The reader needs python3 for wrapping. No fallback wrapper exists.
+# The reader needs python3 for wrapping text bash can't (wrap_text). No fallback wrapper
+# exists. Only looked up: starting python costs 0.2 s on zero, Debian's has unicodedata.
 news_need_python() {
-    if ! python3 -c 'import unicodedata' 2>/dev/null; then
+    if ! command -v python3 >/dev/null; then
         echo "News requires python3. Ask the sysop."
         return 1
     fi
@@ -75,18 +76,25 @@ text_is_simple() { # text_is_simple <text> [nl]
 
 # Wrap one paragraph (words in "$@") to <width> into the array wt_lines of the caller.
 # Same rules as wrap_paragraph in wrap.py, for text text_is_simple has passed.
+# One step per line, not per word (a word loop took 0.3 s for a 4 KB article on zero):
+# the longest prefix of whole words within <width>, a word longer than <width> in
+# pieces of <width>.
 wrap_para_bash() { # wrap_para_bash <width> <word>...
-    local width=$1 cur= curw=0 w
+    local width=$1 s line IFS=' '
     shift
-    for w in "$@"; do
-        if [[ -n $cur ]] && (( curw + 1 + ${#w} <= width )); then
-            cur+=" $w"; curw=$(( curw + 1 + ${#w} )); continue
+    s="$*"
+    while (( ${#s} > width )); do
+        line=${s:0:width + 1}
+        if [[ $line == *' '* ]]; then
+            line=${line% *}
+            s=${s:${#line} + 1}
+        else
+            line=${s:0:width}
+            s=${s:width}
         fi
-        if [[ -n $cur ]]; then wt_lines+=("$cur"); cur=; curw=0; fi
-        while (( ${#w} > width )); do wt_lines+=("${w:0:width}"); w=${w:width}; done
-        cur=$w curw=${#w}
+        wt_lines+=("$line")
     done
-    [[ -n $cur ]] && wt_lines+=("$cur")
+    [[ -n $s ]] && wt_lines+=("$s")
     return 0
 }
 
@@ -134,7 +142,9 @@ wrap_text() {
         python3 "$NEWS_LIB/wrap.py" "$@"; return
     fi
     IFS= read -r -d '' text; rc=$?
-    if (( rc == 0 )) || ! text_is_simple "$text" nl; then
+    # \001 is the section marker of news_draw_list and news_load_article, alone between
+    # blank lines (safe() has taken every other control character): one column either way.
+    if (( rc == 0 )) || ! text_is_simple "${text//$'\001'/}" nl; then
         { printf '%s' "$text"; (( rc == 0 )) && printf '\0'; cat; } | python3 "$NEWS_LIB/wrap.py" "$@"
         return
     fi
@@ -414,46 +424,58 @@ news_index() {
     return 0
 }
 
-# A row's path is opened by the reader, so it is checked before use. It must be
-# <BBS_ROOT>/boards/news/<allowed category>/<epoch>-<hex-uuid>.msg, the same
-# shape the scanner accepts. Anything else (other directory, "..", a relative
-# path, a category not in the list) is skipped.
-news_path_ok() { # news_path_ok <cat> <path>
-    local cat=$1 path=$2 base name
-    [[ $cat =~ ^[a-z][a-z0-9-]*$ ]] || return 1
-    [[ " ${NEWS_CATS[*]} " == *" $cat "* ]] || return 1
-    base=$BBS_ROOT/boards/news/$cat/
-    [[ $path == "$base"* ]] || return 1
-    name=${path#"$base"}
-    [[ $name =~ ^[0-9]+-[0-9a-f-]+\.msg$ ]]
-}
+# A row's path is opened by the reader, so it is checked before use: a 64-hex id and
+# <BBS_ROOT>/boards/news/<allowed category>/<epoch>-<hex-uuid>.msg, the same shape
+# the scanner writes. Anything else (other directory, "..", a relative path, a
+# category not in the list) is skipped. An awk function for news_load_index and
+# news_new_ids; it needs the awk variables cats (" ai security ") and base.
+NEWS_ROW_OK='function row_ok(  name) {
+    if (NF < 5 || length($1) != 64 || $1 !~ /^[0-9a-f]+$/ || $2 !~ /^[a-z][a-z0-9-]*$/) return 0
+    if (!index(cats, " " $2 " ") || index($5, base $2 "/") != 1) return 0
+    name = substr($5, length(base $2 "/") + 1)
+    return name ~ /^[0-9]+-[0-9a-f-]+\.msg$/
+}'
+NEWS_STAMP=""    # the index file and sections news_load_index last loaded
 
-# Load the index into the NEWS_* arrays. NEWS_ORDER is newest first.
-# Reads the index file in one pass: tr turns the tabs into \037 (a
-# non-whitespace IFS keeps empty fields; control characters were stripped from
-# every field), then one builtin read per line. No file scan.
+# Load the index into the NEWS_* arrays. NEWS_ORDER is newest first. No file scan.
+# awk checks the rows and prints one field per line, each behind an "x" so none is
+# empty. A command substitution reads its pipe in blocks; read and mapfile on a pipe
+# read one byte at a time (4.5 s for 262 rows on zero's ARMv6, this way 0.4 s).
+# The same file (inode, mtime, size) and sections as last time: the arrays stand.
 news_load_index() {
-    local id cat e title path date src lede
+    local f=$BBS_ROOT/state/news-index.tsv data stamp="" i id st=0 IFS
+    local -a A=()
+    local -
+    mapfile -t NEWS_CATS < <(news_categories)
+    news_index_state "$BBS_ROOT" || st=$?
+    if (( st == 0 )); then
+        stamp="$(stat -c %i.%Y.%s -- "$f" 2>/dev/null) ${NEWS_CATS[*]}"
+        [[ $stamp == "$NEWS_STAMP" ]] && return 0
+    fi
+    NEWS_STAMP=$stamp
     NEWS_PATH=() NEWS_CAT=() NEWS_TITLE=() NEWS_DATE=() NEWS_SOURCE=() NEWS_LEDE=()
     NEWS_ORDER=() NEWS_NOTICE=""
-    mapfile -t NEWS_CATS < <(news_categories)
-    local st=0
-    news_index_state "$BBS_ROOT" || st=$?
     if (( st == 2 )); then
         NEWS_NOTICE=$NEWS_MISSING_MSG
         return 0
     fi
-    while IFS=$'\037' read -r id cat e title path date src lede; do
-        [[ -n $id ]] || continue
-        news_path_ok "$cat" "$path" || continue
-        NEWS_CAT[$id]=$cat
-        NEWS_TITLE[$id]=$title
-        NEWS_PATH[$id]=$path
-        NEWS_DATE[$id]=$date
-        NEWS_SOURCE[$id]=$src
-        NEWS_LEDE[$id]=$lede
+    (( st == 0 )) || return 0
+    data=$(LC_ALL=C awk -F'\t' -v cats=" ${NEWS_CATS[*]} " -v base="$BBS_ROOT/boards/news/" \
+        "$NEWS_ROW_OK"' row_ok() { for (i = 1; i <= 8; i++) print "x" $i }' "$f" 2>/dev/null)
+    set -f
+    IFS=$'\n'
+    # shellcheck disable=SC2206  # split on newlines with globbing off, on purpose
+    A=($data)
+    for ((i = 0; i + 7 < ${#A[@]}; i += 8)); do
+        id=${A[i]:1}
+        NEWS_CAT[$id]=${A[i + 1]:1}
+        NEWS_TITLE[$id]=${A[i + 3]:1}
+        NEWS_PATH[$id]=${A[i + 4]:1}
+        NEWS_DATE[$id]=${A[i + 5]:1}
+        NEWS_SOURCE[$id]=${A[i + 6]:1}
+        NEWS_LEDE[$id]=${A[i + 7]:1}
         NEWS_ORDER+=("$id")
-    done < <(news_index "$BBS_ROOT" | tr '\t' '\037')
+    done
     return 0
 }
 
@@ -473,7 +495,7 @@ news_new_ids() { # news_new_ids [count]: the ids of new articles, or with "count
     [[ -f $idx && -r $idx && ! -L $idx ]] || { [[ ${1:-} == count ]] && echo 0; return 0; }
     mapfile -t cats < <(news_categories)
     LC_ALL=C awk -F'\t' -v count="${1:-}" -v cats=" ${cats[*]} " -v now="$EPOCHSECONDS" \
-        -v base="$BBS_ROOT/boards/news/" -v seen="$HOME/.bashbbs-seen" -v readf="$HOME/.bashbbs-news-read" '
+        -v base="$BBS_ROOT/boards/news/" -v seen="$HOME/.bashbbs-seen" -v readf="$HOME/.bashbbs-news-read" "$NEWS_ROW_OK"'
         BEGIN {
             floor["news"] = now - 604800    # until the first visit writes news=
             while ((getline l < seen) > 0)
@@ -483,11 +505,9 @@ news_new_ids() { # news_new_ids [count]: the ids of new articles, or with "count
                 if (length(l) == 64 && l ~ /^[0-9a-f]+$/) opened[l] = 1
             close(readf)
         }
-        # The same rows news_load_index keeps (news_path_ok).
-        NF >= 5 && length($1) == 64 && $1 ~ /^[0-9a-f]+$/ && $2 ~ /^[a-z][a-z0-9-]*$/ && index(cats, " " $2 " ") && index($5, base $2 "/") == 1 {
-            name = substr($5, length(base $2 "/") + 1)
-            if (name !~ /^[0-9]+-[0-9a-f-]+\.msg$/) next
-            ep = name; sub(/-.*/, "", ep); ep += 0
+        # The same rows news_load_index keeps.
+        row_ok() {
+            ep = substr($5, length(base $2 "/") + 1); sub(/-.*/, "", ep); ep += 0
             if (ep <= floor["news"] || ep <= floor["news-" $2] || ($1 in opened)) next
             if (count == "count") c++; else print $1
         }
@@ -497,11 +517,12 @@ news_new_ids() { # news_new_ids [count]: the ids of new articles, or with "count
 # NEWS_NEW from news_new_ids, after news_load_index. The first visit fixes the
 # seven-day floor; the opened list is cut back to indexed articles when it grows.
 news_read_state() {
-    local f=$HOME/.bashbbs-news-read id
+    local f=$HOME/.bashbbs-news-read id ids
     local -a lines=()
     grep -qs '^news=' "$HOME/.bashbbs-seen" || seen_set news "$(( EPOCHSECONDS - 604800 ))" >/dev/null
     NEWS_NEW=()
-    while IFS= read -r id; do NEWS_NEW[$id]=1; done < <(news_new_ids)
+    ids=$(news_new_ids)   # in blocks, not a read loop on a pipe (see news_load_index)
+    for id in $ids; do NEWS_NEW[$id]=1; done
     [[ -f $f && ! -L $f ]] || return 0
     mapfile -t lines < "$f"
     (( ${#lines[@]} > 2 * ${#NEWS_ORDER[@]} + 100 )) || return 0
@@ -523,7 +544,7 @@ news_mark_read() { # news_mark_read <id>
 
 # Entry point from board_view: the news board with a section marker.
 news_board() {
-    local i cat id n key nn
+    local i cat id n key nn k
     local -A tot=() new=()
     news_need_python || { pause; return 0; }
     while true; do
@@ -547,8 +568,9 @@ news_board() {
                 n=${new[$cat]:-0}
                 printf -v nn '%5d' "$n"
                 (( n )) && paint_v nn ACC "$nn"
-                # Section names come from the config file: through safe, then framed.
-                printf '  %s  %s %s %6d\n' "$(paint KEY "$i")" "$(printf '%-20s' "$(printf '%s' "$cat" | safe)")" "$nn" "${tot[$cat]:-0}"
+                paint_v k KEY "$i"
+                # Section names come from the config file, [a-z0-9-] only (news_categories).
+                printf '  %s  %-20s %s %6d\n' "$k" "$cat" "$nn" "${tot[$cat]:-0}"
                 i=$((i + 1))
             done
             echo
@@ -647,7 +669,7 @@ news_first_para() {
 news_draw_list() {
     local -n _dctx=$1
     local title=$2 cur=$3 first=$4 last=$5 pageno=$6 pages=$7
-    local i n id meta lede iw=6 tw=$((NEWS_W - 6)) k idx line mark star nnew=0
+    local i n id meta lede iw=6 tw=$((NEWS_W - 6)) k idx line mark star num nnew=0
     local -a raw=() F=() FL=() L=() keys=()
     for id in "${_dctx[@]}"; do [[ -n ${NEWS_NEW[$id]-} ]] && nnew=$((nnew + 1)); done
     for ((i = first; i < last; i++)); do
@@ -686,12 +708,13 @@ news_draw_list() {
         for ((i = first; i < last; i++)); do
             k=$(((i - first) * 3))
             mark=' '
-            (( i == cur )) && mark='>'
+            (( i == cur )) && paint_v mark KEY '>'
             # Title: number, marker and a gold * when new on the first line, hanging indent after.
             star=' '
             [[ -n ${NEWS_NEW[${_dctx[i]}]-} ]] && paint_v star ACC '*'
+            paint_v num KEY "$((i - first + 1))"
             mapfile -t L <<< "${FL[k]:-}"
-            printf '%s %s %s %s\n' "$([[ $mark == '>' ]] && paint KEY '>' || printf ' ')" "$(paint KEY "$((i - first + 1))")" "$star" "${L[0]:-}"
+            printf '%s %s %s %s\n' "$mark" "$num" "$star" "${L[0]:-}"
             for ((n = 1; n < ${#L[@]}; n++)); do printf '%*s%s\n' "$iw" '' "${L[n]}"; done
             # Lede: two lines at most; the second ends in "..." if cut.
             mapfile -t L <<< "${FL[k + 1]:-}"
