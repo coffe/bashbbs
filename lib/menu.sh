@@ -496,6 +496,27 @@ valid_user() {
     [[ $1 =~ ^[a-z][a-z0-9]{2,8}$ ]] && [[ -f $BBS_ROOT/users/$1/profile ]]
 }
 
+# Handles: the name a user shows instead of the login (EALL/HT for eall), set in Settings.
+# state/handles ("<name>\t<handle>" a line) is written by bbs-publish, which checks them;
+# HANDLE_RE is the same there. Only shown: the login stays the identity (owner, mail, logs).
+HANDLE_RE='^[a-zA-ZåäöÅÄÖ0-9 ^/._!-]{1,16}$'
+declare -gA HANDLE=()
+HANDLES_AT=-100
+handles_load() { # read again at most once a minute; read in bash, no fork
+    (( EPOCHSECONDS - HANDLES_AT < 60 )) && return 0
+    HANDLES_AT=$EPOCHSECONDS HANDLE=()
+    local n h
+    [[ -r $BBS_ROOT/state/handles ]] || return 0
+    while IFS=$'\t' read -r n h; do
+        [[ $n =~ ^[a-z][a-z0-9]{2,8}$ && -n $h ]] && safe_to "HANDLE[$n]" "$h"
+    done < "$BBS_ROOT/state/handles"
+    return 0
+}
+shown_to() { # shown_to <var> <name>: the handle of a login, else the name as it is
+    handles_load
+    printf -v "$1" '%s' "${HANDLE[$2]-$2}"
+}
+
 list_users() {
     local f name uuid width all line hid
     redraw
@@ -515,6 +536,7 @@ list_users() {
             esac
         done < "$f"
         [[ -n $hid ]] && continue
+        shown_to name "$name"
         if (( width >= 8 )); then
             list_fit_to name 16 "$name"; list_fit_to uuid "$width" "$uuid"
             printf '%-16s %s\n' "$name" "$uuid"
@@ -611,11 +633,13 @@ Q: back to the manual" local || return
 
 account_profile() {
     local uuid keys
+    handles_load
     uuid=$(sed -n 's/^uuid=//p' "$BBS_ROOT/users/$me/profile" 2>/dev/null | safe)
     keys=$(grep -c . "$BBS_ROOT/keys/$login" 2>/dev/null || echo 0)
     redraw
     local_header "Profile"
     echo "Name:  $me"
+    [[ -n ${HANDLE[$me]-} ]] && echo "Handle: ${HANDLE[$me]}"
     if (( ${#uuid} + 7 > $(list_width) )); then   # 36 characters do not fit beside the label at 40 columns
         echo "UUID:"
         echo "  $uuid"
@@ -634,6 +658,8 @@ account_settings() {
         echo "[C] Colour: $( ((COLOR)) && echo on || echo off )"
         echo "[N] Reply mail: $( ((REPLYMAIL)) && echo on || echo off )"
         echo "[T] Characters: $( [[ ${BBS_CHARSET:-} == cp437 ]] && echo "CP437 (SyncTERM)" || echo UTF-8 )"
+        handles_load
+        echo "[H] Handle: ${HANDLE[$me]:-none (shows $me)}"
         [[ -n $CHARSET && $CHARSET != "${BBS_CHARSET:-utf8}" ]] && echo "    $( [[ $CHARSET == cp437 ]] && echo CP437 || echo UTF-8 ) from the next login"
         read_key "$(paint_bar "[Any key] ")" || true
         echo
@@ -641,9 +667,32 @@ account_settings() {
             [Cc]) COLOR=$(( 1 - COLOR )); color_init; prefs_save ;;
             [Nn]) REPLYMAIL=$(( 1 - REPLYMAIL )); prefs_save ;;
             [Tt]) [[ ${CHARSET:-${BBS_CHARSET:-utf8}} == cp437 ]] && CHARSET=utf8 || CHARSET=cp437; prefs_save ;;
+            [Hh]) handle_set ;;
             *) return 0 ;;
         esac
     done
+}
+
+# H in Settings: a new handle (or none) as a request to bbs-publish, which checks it again.
+handle_set() {
+    local LC_ALL=C.UTF-8 h
+    echo "Handle: the name others see instead of $me, e.g. EALL/HT."
+    echo "Letters, digits, space and ^ / . _ ! -, max 16. - removes it. [Enter] Back."
+    rline h "> " || return
+    h=$(printf '%s' "$h" | safe)
+    h=${h#"${h%%[! ]*}"}; h=${h%"${h##*[! ]}"}
+    [[ -n $h ]] || return
+    if [[ $h == - ]]; then
+        h=""
+    elif ! [[ $h =~ $HANDLE_RE && $h != *'  '* ]]; then
+        echo "Not allowed: letters, digits, space and ^ / . _ ! - only, max 16."
+        pause
+        return
+    fi
+    printf 'Action: set-handle\nHandle: %s\n' "$h" | queue_request
+    HANDLES_AT=-100   # read again next time, the change is there within a minute
+    echo "Sent. Your handle changes within a minute, if nobody else has it."
+    pause
 }
 
 # ---- SSH keys ---------------------------------------------------------------
@@ -1464,6 +1513,7 @@ show_post() {
             Deleted) deleted=$val ;;
         esac
     done < "$file"
+    [[ $author == *@* ]] || shown_to author "$author"
     if [[ -n $deleted ]]; then
         echo "[deleted]"
         echo "by $author, $(local_time "$date")"
@@ -1830,6 +1880,7 @@ _thread_view() {
         local_header "$(board_label "$board")" "[Q] Back"
         width=$(term_width)
         hdr_read "$f"; author=${HDR[Author]-}; date=$(local_time "${HDR[Date]-}")
+        [[ $author == *@* ]] || shown_to author "$author"
         head="#$((k + 1))/$n  $author  $date"
         pid=${HDR[Parent]-}; at=""
         if [[ -n $pid ]]; then
@@ -4341,7 +4392,7 @@ most_active_view() {
         [[ $n =~ ^[a-z0-9_-]+$ ]] || continue
         grep -qsx 'hidden=yes' "$BBS_ROOT/users/$n/profile" && continue
         grep -qsx -- "$n" "$BBS_ROOT/sysops" && continue
-        local lf1; list_fit_to lf1 $(( width - 7 )) "$n"
+        local lf1; shown_to lf1 "$n"; list_fit_to lf1 $(( width - 7 )) "$lf1"
         printf '%5d  %s\n' "$c" "$lf1"
         shown=$(( shown + 1 ))
         (( shown >= FAME_SHOW )) && break
@@ -4365,7 +4416,7 @@ top_uploaders_view() {
         [[ $n =~ ^[A-Za-z0-9_-]+$ ]] || continue
         grep -qsx 'hidden=yes' "$BBS_ROOT/users/$n/profile" && continue
         grep -qsx -- "$n" "$BBS_ROOT/sysops" && continue
-        local lf1; list_fit_to lf1 $(( width - 7 )) "$n"
+        local lf1; shown_to lf1 "$n"; list_fit_to lf1 $(( width - 7 )) "$lf1"
         printf '%5d  %s\n' "$c" "$lf1"
         shown=$(( shown + 1 ))
         (( shown >= FAME_SHOW )) && break
@@ -4459,7 +4510,7 @@ callers_view() {
         local i
         while read -r t n; do
             [[ -z $n || -n ${sys[$n]-} ]] && continue
-            safe_to n "$n"; list_fit_to n $(( width - 18 )) "$n"
+            shown_to n "$n"; safe_to n "$n"; list_fit_to n $(( width - 18 )) "$n"
             ts+=("$t"); ns+=("$n")
             (( ${#ns[@]} >= CALLERS_SHOW )) && break
         done < <(tail -n 500 "$BBS_ROOT/state/callers.log" | tac)
@@ -4536,7 +4587,7 @@ online_view() {
         elif (( idle < 1 )); then idle=-
         elif (( idle < 60 )); then idle="${idle}m"
         else idle="$(( idle / 60 ))h$(( idle % 60 ))m"; fi
-        safe_to n "$n"
+        shown_to n "$n"; safe_to n "$n"
         (( cnt > 1 )) && idle="$idle  x$cnt"
         local lf1; list_fit_to lf1 12 "$n"
         printf '%s  %5s  %s\n' "$lf1" "$since" "$idle"
@@ -4732,7 +4783,7 @@ wall_entry() { # wall_entry <file> <width>
         key=${line%%:*}
         safe_to val "${line#*: }"
         case $key in
-            Author) author=$val ;;
+            Author) shown_to author "$val" ;;
             Date) date=$val ;;
         esac
     done < "$file"
@@ -4820,7 +4871,8 @@ chat_on() { feature_on chat && { feature_on chat.all || is_sysop; }; }
 
 chat_owner() { # chat_owner <file>: the sender's name
     local u; u=$(stat -c %U -- "$1" 2>/dev/null) || u="?"
-    printf '%s' "${u#bbs-}"
+    shown_to u "${u#bbs-}"
+    printf '%s' "$u"
 }
 
 # CHAT_HERE: live presence files, newer than a marker dated 150 s back. The marker is re-dated

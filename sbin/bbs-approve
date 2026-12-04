@@ -14,8 +14,8 @@ case $cmd in
     list)
         shopt -s nullglob
         for f in "$APP"/incoming/*.app; do
-            printf '%s  %s  %s\n' "$(basename "$f")" \
-                "$(sed -n 's/^name=//p' "$f")" "$(sed -n 's/^note=//p' "$f")"
+            printf '%s  %s  %s  %s\n' "$(basename "$f")" \
+                "$(sed -n 's/^name=//p' "$f")" "$(sed -n 's/^handle=//p' "$f")" "$(sed -n 's/^note=//p' "$f")"
         done
         ;;
     accept|reject)
@@ -38,6 +38,18 @@ case $cmd in
         # bbs-provision checks the name and the key again before it creates anything.
         /usr/local/sbin/bbs-provision "$name" "$tmpd/key.pub"
         mv -f "$src" "$APP/done/"
+
+        # A handle typed at sign-up (EALL/HT for eallht) goes in as the user's own
+        # set-handle request, so bbs-publish checks it as for one set in Settings.
+        handle=$(sed -n 's/^handle=//p' "$APP/done/$file")
+        if [[ -n $handle ]]; then
+            q=/srv/bashbbs/queue/incoming
+            tmpq=$(mktemp "$q/.tmp.XXXXXX")
+            printf 'Action: set-handle\nHandle: %s\n' "$handle" > "$tmpq"
+            chown "bbs-$name:bbs-$name" "$tmpq"
+            mv -f "$tmpq" "$q/$(date +%s)-$(cat /proc/sys/kernel/random/uuid).req"
+            echo "handle $handle queued for $name"
+        fi
 
         # Welcome mail from the sysop into the new account's inbox. The account is
         # already made, so a failure here only warns. The text is etc/welcome-mail.txt.

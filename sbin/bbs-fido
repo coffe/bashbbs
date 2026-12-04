@@ -364,11 +364,15 @@ def user_name(s):
 
 
 def maildir_account(conf, name):
-    """The account a netmail To name goes to: a BBS user, else the first sysop."""
+    """The account a netmail To name goes to: a BBS user (login or handle), else the first sysop."""
     n, sysop = user_name(name), user_name(conf.get("sysop", ""))
     is_user = lambda u: USER.match(u) and os.path.isfile(os.path.join(ROOT, "users", u, "profile"))  # noqa: E731
     if n not in ("sysop", sysop) and is_user(n):
         return n
+    handle_of("")  # loads HANDLES
+    for u, hd in HANDLES.items():
+        if hd.lower().replace(" ", "") == n and is_user(u):
+            return u
     try:
         with open(os.path.join(ROOT, "sysops")) as f:
             for line in f:
@@ -650,6 +654,25 @@ def seen_by(a, b):
     return " ".join(out)
 
 
+HANDLES = None
+
+
+def handle_of(name):
+    """The handle a user set (state/handles, written by bbs-publish), else the name."""
+    global HANDLES
+    if HANDLES is None:
+        HANDLES = {}
+        try:
+            with open(os.path.join(ROOT, "state", "handles"), encoding="utf-8") as f:
+                for line in f:
+                    n, _, hd = line.rstrip("\n").partition("\t")
+                    if USER.match(n) and hd:
+                        HANDLES[n] = hd
+        except OSError:
+            pass
+    return HANDLES.get(name, name)
+
+
 def build_msg(conf, area, h, body, reply, uid):
     our, hub = conf["addr"], conf["hubaddr"]
     try:
@@ -689,7 +712,7 @@ def build_msg(conf, area, h, body, reply, uid):
         lines += [b"--- BashBBS", (pre + name[:79 - len(pre) - len(suf)] + suf).encode("ascii"),
                   ("SEEN-BY: " + seen_by(our, hub)).encode(), ("\x01PATH: %d/%d" % (our[1], our[2])).encode()]
     text = b"\r".join(lines) + b"\r\0"
-    who = enc(CTRL.sub("", h.get("Author", "")), 35)
+    who = enc(CTRL.sub("", handle_of(h.get("Author", ""))), 35)
     subj = enc(CTRL.sub("", h.get("Subject", "")), 71)
     hdr = struct.pack("<7H", 2, our[2], dnode, our[1], dnet, attr, 0)
     return hdr + fdate(epoch).encode() + b"\0" + to + b"\0" + who + b"\0" + subj + b"\0" + text

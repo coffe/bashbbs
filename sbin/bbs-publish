@@ -1,7 +1,7 @@
 #!/bin/bash
 # Root-run publisher. Handles two kinds of file in the queue:
 #   *.post  a message for a board
-#   *.req   a board request: create-board, invite, remove
+#   *.req   a request: create-board, invite, remove, edit/delete a post, set-handle
 #   *.call  a login event (counter + state/callers.log), owner only
 #   *.net   a netmail for fsxNet, checked and handed to bbs-fido (state/fido/netmail/out)
 # The author comes from the file owner, never from the file text.
@@ -709,10 +709,62 @@ delete_thread() { # delete_thread <request> <owner account> <board> <msgid>
     done < <(subtree_msgids "$3" "$4")
 }
 
+# Handles: the name a user shows instead of the login (EALL/HT for eall). state/handles,
+# world-readable, "<name>\t<handle>" a line. Only shown (menu, and From of echomail and
+# netmail in bbs-fido); the login stays the identity everywhere else. HANDLE_RE is the same
+# in lib/menu.sh.
+HANDLES=$STATE/handles
+HANDLE_LOG=$STATE/handles.log  # "YYYY-MM-DD name" per change, for the day limit
+HANDLE_RE='^[a-zA-ZåäöÅÄÖ0-9 ^/._!-]{1,16}$'
+HANDLE_DAY_MAX=3
+RESERVED=${BBS_RESERVED:-/usr/local/lib/bashbbs/reserved-names.conf}
+
+handle_key_to() { # handle_key_to <var> <text>: lower case, letters and digits only
+    local _hk=${2,,}
+    printf -v "$1" '%s' "${_hk//[^a-zåäö0-9]/}"
+}
+
+# set_handle <name> <handle>: an empty handle removes it. Refused: bad characters, and a
+# handle that is (but for case and punctuation) another account's login or handle, or a
+# reserved name. Returns 0 done, 1 rejected, 2 temporary.
+set_handle() {
+    local me=$1 h=$2 key day n other k tmp used
+    if [[ -n $h ]]; then
+        [[ $h =~ $HANDLE_RE && $h != ' '* && $h != *' ' && $h != *'  '* ]] || return 1
+        handle_key_to key "$h"
+        [[ -n $key && ( $key == "$me" || ! -e $BBS_ROOT/users/$key ) ]] || return 1
+        [[ -r $RESERVED ]] || return 1   # fail closed, as bbs-alias
+        grep -qxF -- "$key" <(sed 's/[[:space:]]*#.*//; s/[[:space:]]*$//' "$RESERVED") && return 1
+        if [[ -r $HANDLES ]]; then
+            while IFS=$'\t' read -r n other; do
+                handle_key_to k "$other"
+                [[ $n != "$me" && $k == "$key" ]] && return 1
+            done < "$HANDLES"
+        fi
+    fi
+    day=$(date -u +%F)
+    used=$(grep -cxF -- "$day $me" "$HANDLE_LOG" 2>/dev/null)
+    if ! is_sysop "$me" && (( ${used:-0} >= HANDLE_DAY_MAX )); then
+        echo "handle limit reached for $me" >&2
+        return 1
+    fi
+    tmp=$HANDLES.tmp.$$
+    { { [[ -r $HANDLES ]] && awk -F'\t' -v me="$me" '$1 != me' "$HANDLES"
+        if [[ -n $h ]]; then printf '%s\t%s\n' "$me" "$h"; fi; } > "$tmp" \
+        && chmod 0644 "$tmp" && mv -f -- "$tmp" "$HANDLES"; } || { rm -f -- "$tmp"; return 2; }
+    printf '%s %s\n' "$day" "$me" >> "$HANDLE_LOG"
+    echo "handle $me -> ${h:-(none)}" >&2
+    return 0
+}
+
 handle_req() { # handle_req <file> <owner account>
     local f=$1 owner=$2 me action board user msgid rc
     me=${owner#bbs-}
     action=$(hdr_get "$f" Action)
+    if [[ $action == set-handle ]]; then
+        set_handle "$me" "$(hdr_get "$f" Handle)"
+        return
+    fi
     board=$(hdr_get "$f" Board)
     user=$(hdr_get "$f" User)
 

@@ -16,6 +16,10 @@ APP_DIR = "/srv/bashbbs/applications/incoming"
 USERS = "/srv/bashbbs/users"
 MAX_BODY = 4096
 NAME_RE = re.compile(r"^[a-z][a-z0-9]{2,8}$")
+# The name typed may be a handle (EALL/HT): the same rule as HANDLE_RE in sbin/bbs-publish.
+# The login is made from it: lower case, å ä ö as a a o, letters and digits only.
+HANDLE_RE = re.compile(r"[a-zA-ZåäöÅÄÖ0-9 ^/._!-]{1,16}")
+TO_LOGIN = str.maketrans("åäö", "aao")
 KEY_TYPES = {"ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384",
              "ecdsa-sha2-nistp521", "sk-ssh-ed25519@openssh.com"}
 KEY_BODY_RE = re.compile(r"^[A-Za-z0-9+/=]+$")
@@ -113,14 +117,19 @@ def main():
     if form is None:
         return page("400 Bad Request", "The form is empty or too large.")
 
-    name = field(form, "name", 9)
+    shown = field(form, "name", 16)
     key = field(form, "key", 2048)
     note = field(form, "note", 300)
     contact = field(form, "contact", 100)
 
+    if not HANDLE_RE.fullmatch(shown) or "  " in shown:
+        return page("400 Bad Request",
+                    "Name: up to 16 characters: letters, digits, space and ^ / . _ ! - only.")
+    name = re.sub(r"[^a-z0-9]", "", shown.lower().translate(TO_LOGIN))
     if not NAME_RE.match(name):
         return page("400 Bad Request",
-                    "Name: 3-9 characters, lowercase letters and digits, starting with a letter.")
+                    f"Your login is the name in lowercase letters and digits only ({name}). "
+                    "It must be 3-9 characters and start with a letter.")
     if reserved(name):
         return page("409 Conflict", "That name is reserved. Pick another one.")
     if os.path.exists(os.path.join(USERS, name)):
@@ -143,14 +152,17 @@ def main():
     try:
         with open(tmp, "x", encoding="utf-8") as f:
             f.write(f"name={name}\nkey={parts[0]} {parts[1]}\nnote={note}\ncontact={contact}\n")
+            if shown != name:
+                f.write(f"handle={shown}\n")
         os.rename(tmp, final)
     except OSError:
         return page("500 Internal Server Error",
                     "Could not save the application. Try again later.")
 
+    shows = f" Others see you as {shown}." if shown != name else ""
     page("200 OK",
-         "A human (the sysop) reads every application by hand, usually within a day or so.",
-         name=name)
+         "A human (the sysop) reads every application by hand, usually within a day or so."
+         + shows, name=name)
 
 
 if __name__ == "__main__":

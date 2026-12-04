@@ -141,8 +141,8 @@
     <form id="apply" action="/apply.cgi" method="post" novalidate>
       <div class="field">
         <label for="name">Name</label>
-        <input id="name" name="name" required maxlength="9" pattern="[a-z][a-z0-9]{2,8}" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="name-hint">
-        <p class="hint" id="name-hint">3 to 9 characters: lowercase letters and digits, starting with a letter. This is the name you log in with.</p>
+        <input id="name" name="name" required maxlength="16" pattern="[a-zA-ZåäöÅÄÖ0-9 ^/._!\-]{1,16}" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="name-hint">
+        <p class="hint" id="name-hint">Up to 16 characters: letters, digits, space and ^ / . _ ! -, e.g. EALL/HT. You log in with it in lowercase letters and digits only (eallht), which must be 3 to 9 characters and start with a letter.</p>
       </div>
       <div class="field">
         <label for="key">Public key</label>
@@ -280,15 +280,26 @@
   var name = document.getElementById('name'), nameHint = document.getElementById('name-hint');
   var key = document.getElementById('key'), keyHint = document.getElementById('key-hint');
   var nameText = nameHint.innerHTML, keyText = keyHint.innerHTML;
-  var NAME_RE = /^[a-z][a-z0-9]{2,8}$/;
+  var NAME_RE = /^[a-z][a-z0-9]{2,8}$/, SHOWN_RE = /^[a-zA-ZåäöÅÄÖ0-9 ^\/._!-]{1,16}$/;
   var KEY_RE = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com) [A-Za-z0-9+\/]+={0,3}( .*)?$/;
   function hint(el, cls, html) { el.className = 'hint' + (cls ? ' ' + cls : ''); el.innerHTML = html; }
   function checkName() {
     var v = name.value;
     if (!v) { hint(nameHint, '', nameText); return false; }
-    if (NAME_RE.test(v)) { hint(nameHint, 'ok', 'Looks good. You will log in as <code>' + v + '</code>.'); return true; }
-    hint(nameHint, 'bad', 'Use 3 to 9 lowercase letters and digits, starting with a letter.');
-    return false;
+    // Same as apply.cgi: the login is the name in lowercase letters and digits only.
+    v = v.trim();
+    var login = v.toLowerCase().replace(/å|ä/g, 'a').replace(/ö/g, 'o').replace(/[^a-z0-9]/g, '');
+    if (!SHOWN_RE.test(v) || /  /.test(v)) {
+      hint(nameHint, 'bad', 'Use up to 16 letters, digits, spaces and ^ / . _ ! - only.');
+      return false;
+    }
+    if (!NAME_RE.test(login)) {
+      hint(nameHint, 'bad', 'Your login would be <code>' + login + '</code>: it needs 3 to 9 letters and digits, starting with a letter.');
+      return false;
+    }
+    hint(nameHint, 'ok', 'Looks good. You will log in as <code>' + login + '</code>' +
+         (v !== login ? ' and show as <code>' + v + '</code>.' : '.'));
+    return true;
   }
   function checkKey() {
     var v = key.value.trim();
