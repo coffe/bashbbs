@@ -38,7 +38,7 @@ msg "$H/cur/1700002000.s1:2,S" bob@bbs.localdomain   $A "Lunch"     "$D"
 msg "$H/cur/1700002100.s2:2,S" bob@bbs.localdomain   $A "SV: Lunch" "$D"
 msg "$H/cur/1700002200.s3:2,S" carol@bbs.localdomain $A "Lunch"     "$D"
 # no epoch in the name: the date comes from the Date header
-msg "$H/cur/olddate:2,S" dave@bbs.localdomain $A "Old one" "Mon, 02 Nov 2020 10:00:00 +0000"
+msg "$H/cur/olddate:2,S" dave@bbs.localdomain $A "Old/one & 50% ¤" "Mon, 02 Nov 2020 10:00:00 +0000"
 # ESC in the subject
 msg "$H/cur/1700003000.e1:2,S" erin@bbs.localdomain $A $'Esc\e[31mred' "$D"
 
@@ -59,7 +59,7 @@ here_() { compgen -G "$1" >/dev/null; }
 md() { date -d "@$1" +'%m-%d %H:%M'; }
 ymd() { date -d "@$1" +'%Y-%m-%d %H:%M'; }
 
-# The list. Newest first: 1 Esc, 2 Lunch carol, 3 Lunch bob (2), 4 Echo (2), 5 Middag (3), 6 Old one.
+# The list. Newest first: 1 Esc, 2 Lunch carol, 3 Lunch bob (2), 4 Echo (2), 5 Middag (3), 6 Old/one (subject with / & % ¤).
 start
 keys 1
 check "list: Esc row first"     seen '1\) +.*erin +Esc'
@@ -68,7 +68,7 @@ check "list: carol Lunch alone" seen "2\) +$(md 1700002200) +carol +Lunch +\(1\)
 check "list: bob Lunch (2)"     seen "3\) +$(md 1700002100) +bob +Lunch +\(2\)"
 check "list: fido (2)"          seen "4\) +$(md 1700001100) +Jane Do.* +(Hej|Echo) +\(2\)"
 check "list: Middag (3), new *" seen "5\) \* +$(md 1700000300) +kitty +Middag\? +\(3\)"
-check "list: Date header row"   seen "6\) +$(date -d 'Mon, 02 Nov 2020 10:00:00 +0000' +'%m-%d %H:%M') +dave +Old one"
+check "list: Date header row"   seen "6\) +$(date -d 'Mon, 02 Nov 2020 10:00:00 +0000' +'%m-%d %H:%M') +dave +Old/one & 50% ¤"
 check "list: read rows no *"    unseen "[1-4]\) \*"
 check "list: no Sent row"       unseen '7\)'
 

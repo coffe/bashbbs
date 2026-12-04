@@ -444,5 +444,48 @@ printf 'y\n\n' | menuf alice mail_delete "$SENT1"
 check "delete: sender's Sent copy moved to Trash" test -n "$(ls "$root/home/bbs-alice/Maildir/.Trash/cur" | grep -F "$(basename "$SENT1")")"
 check "delete: recipient's copy is not touched" test -f "$BK"
 
+# ---- board titles: free shown names, ids stay [a-z0-9_-] -------------------
+# pub <command...>: bbs-publish sourced, groups from $root/test-groupnames, no root.
+pub() {
+    ( export BBS_ROOT="$root"
+      # shellcheck disable=SC1090
+      source "$here/sbin/bbs-publish"
+      getent() { [[ $1 == group ]] && grep -qxF "$2" "$root/test-groupnames" 2>/dev/null; }
+      groupadd() { echo "$1" >> "$root/test-groupnames"; }
+      install() { mkdir -p "${@: -1}"; }
+      gpasswd() { return 0; }
+      add_sysops() { return 0; }
+      "$@" ) 2>>"$log"
+}
+newroot
+: > "$root/test-groupnames"
+check "board_title: no .title gives the id" eq "$(pub board_title general)" general
+printf 'Retro/C64\001 & 50%% \302\244\nsecond line\n' > "$root/boards/general/.title"
+check "board_title: first line, control characters out" eq "$(pub board_title general)" "Retro/C64 & 50% ¤"
+check "free_board_id: a free id is kept" eq "$(pub free_board_id retro)" retro
+check "free_board_id: a taken dir gives -2" eq "$(pub free_board_id general)" general-2
+echo bbsb-hobby >> "$root/test-groupnames"
+check "free_board_id: a taken group gives -2" eq "$(pub free_board_id hobby)" hobby-2
+mkdir "$root/boards/abcdefghijklmnopqrstuvwx"
+check "free_board_id: -2 stays within 24 characters" eq "$(pub free_board_id abcdefghijklmnopqrstuvwx)" abcdefghijklmnopqrstuv-2
+pub create_board retro alice "Retro/C64 & Åäö"
+check "create_board: .title written, 0644" eq "$(cat "$root/boards/retro/.title") $(stat -c %a "$root/boards/retro/.title")" "Retro/C64 & Åäö 644"
+pub create_board plain alice ""
+check "create_board: no title, no .title" test ! -e "$root/boards/plain/.title"
+check "create_board: meta written" grep -qx owner=alice "$root/meta/plain.meta"
+check "free_board_id: a new board's meta counts as taken" eq "$(pub free_board_id plain)" plain-2
+
+# The menu side: board_label reads .title, board_slug makes the id.
+menu() { ( export BBS_ROOT=$root BASHBBS_TEST=1 BASHBBS_TEST_ID=bbs-alice HOME=$root; source "$here/lib/menu.sh" >/dev/null 2>&1; "$@" ); }
+check "board_label: .title wins over the built-in name" eq "$(menu board_label general)" "Retro/C64 & 50% ¤"
+: > "$root/boards/general/.title"
+check "board_label: an empty .title falls back" eq "$(menu board_label general)" "The Pub"
+check "board_label: no .title, unknown id" eq "$(menu board_label hobby)" hobby
+check "board_slug: / & and å ä ö" eq "$(menu board_slug "Retro/C64 & Åäö")" retro-c64-aao
+check "board_slug: nothing usable gives board" eq "$(menu board_slug "¤¤")" board
+check "board_slug: cut to 24, no trailing -" eq "$(menu board_slug "A very long name that goes past twenty-four")" a-very-long-name-that-go
+check "board_slug: leading and repeated - go" eq "$(menu board_slug "--x--y--")" x-y
+check "menu_item: a 40-character title is cut to 40 columns" eq "$(menu eval 'term_size() { TERM_SIZE="24 40"; }; BASHBBS_COLOR=0; COLOR=0; menu_item 12 "Retro/C64 & Amiga - a very long name ok" "" "*"')" "12) Retro/C64 & Amiga - a very long... *"
+
 echo "boards_edit_test: $pass passed, $fail failed (log: $log)"
 [[ $fail -eq 0 ]]

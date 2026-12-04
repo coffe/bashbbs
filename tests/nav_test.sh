@@ -997,8 +997,10 @@ def s_commands(w):
         chk("11 members: remove queued (capital R)", any("Action: remove" in rd(x) for x in files(root, "*.req")))
         s.k("x", title_pat("priv", r"S\) Members"))
         # new private board
-        s.k("q", PRIVB); s.send("k"); s.expect(r"Name \(a-z.*\): (\r\n)?$"); s.send("nyttbrade\n"); s.expect(PAUSE)
-        chk("11 new private board: create-board queued", any("Action: create-board" in rd(x) and "Board: nyttbrade" in rd(x) for x in files(root, "*.req")))
+        s.k("q", PRIVB); s.send("k"); s.expect(r"Name, any.*: (\r\n)?$"); s.send("x\n"); s.expect(PAUSE)
+        chk("11 new private board: a 1-character name queues nothing", not any("Action: create-board" in rd(x) for x in files(root, "*.req")))
+        s.k("x", PRIVB); s.send("k"); s.expect(r"Name, any.*: (\r\n)?$"); s.send("Retro/C64 & \u00c5\u00e4\u00f6\n"); s.expect(PAUSE)
+        chk("11 new private board: create-board queued with slug and title", any("Action: create-board" in rd(x) and "Board: retro-c64-aao\n" in rd(x) and "Title: Retro/C64 & \u00c5\u00e4\u00f6\n" in rd(x) for x in files(root, "*.req")))
         s.k("x", PRIVB); s.k("q", BH); s.k("q", MAIN); bo(s)
         t = s.k("2", r"== hobby ==.*" + PROMPT)
         chk("11 second board opens", "Hobbypost" in t)

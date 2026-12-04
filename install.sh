@@ -104,6 +104,8 @@ install -d -m 0755 /srv/bashbbs/boards/general /srv/bashbbs/boards/sharednews /s
     /srv/bashbbs/boards/tinkering /srv/bashbbs/boards/airwaves /srv/bashbbs/boards/meta \
     /srv/bashbbs/boards/sysopnotes
 # One-line descriptions for the board menu. A description already there is kept.
+# A shown name with any characters goes in boards/<id>/.title (one line, 0644);
+# the id (directory, group, queue key) stays [a-z0-9_-].
 board_desc_seed() { [[ -d /srv/bashbbs/boards/$1 && ! -e /srv/bashbbs/boards/$1/.desc ]] \
     && printf '%s\n' "$2" > "/srv/bashbbs/boards/$1/.desc" && chmod 0644 "/srv/bashbbs/boards/$1/.desc"; return 0; }
 board_desc_seed general "General chat. Pull up a chair!"

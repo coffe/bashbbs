@@ -1097,8 +1097,15 @@ local_header() { # local_header <title> [bar text]
 # ---- Stage B: public boards -------------------------------------------------
 
 # Display name of a board. The directories stay lowercase ASCII (they are also
-# queue keys and group names), so only the label changes.
+# queue keys and group names), so only the label changes. A first line in
+# boards/<name>/.title (any characters, e.g. "Retro/C64 & Amiga") wins over the list.
 board_label() {
+    local f=$BBS_ROOT/boards/$1/.title t=""
+    if [[ -f $f && ! -L $f && -r $f ]]; then
+        IFS= read -r t < "$f"
+        safe_to t "$t"
+        [[ -n $t ]] && { printf '%s' "$t"; return; }
+    fi
     case $1 in
         general) printf 'The Pub' ;;
         sharednews) printf 'Shared News' ;;
@@ -1128,6 +1135,9 @@ menu_item() { # menu_item <key> <label> [description] [suffix]
     width=$(list_width)
     printf '%s ' "$(paint KEY "$k)")"
     if [[ -z $desc ]] || (( width < 50 )); then
+        # a free board title can be 40 characters: cut it to the line, as descriptions are
+        room=$(( width - ${#k} - 2 - (${#suffix} ? ${#suffix} + 1 : 0) ))
+        (( ${#label} > room )) && label=$(list_fit "$room" "$label")
         printf '%s' "$label"
     else
         room=$(( width - 24 - ${#suffix} - (${#suffix} ? 1 : 0) ))
@@ -2438,11 +2448,26 @@ queue_request() {
     mv -f "$tmp" "$BBS_ROOT/queue/incoming/$(date +%s)-$(cat /proc/sys/kernel/random/uuid).req"
 }
 
+# The id of a board from its free name: ASCII, lowercase, other runs become "-",
+# at most 24 characters. The publisher adds -2 .. -9 when the id is taken.
+board_slug() { # board_slug <title>
+    local s
+    s=$(printf '%s' "$1" | LC_ALL=C.UTF-8 iconv -f UTF-8 -t ASCII//TRANSLIT 2>/dev/null)
+    s=${s,,}
+    s=$(printf '%s' "$s" | LC_ALL=C sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/^(.{24}).*/\1/; s/-+$//')
+    [[ $s =~ ^[a-z0-9][a-z0-9_-]{1,23}$ ]] || s=board
+    printf '%s' "$s"
+}
+
 new_private_board() {
-    local name
-    rline name "Name (a-z 0-9 - _, 2-24 chars): " || return
-    [[ $name =~ ^[a-z0-9][a-z0-9_-]{1,23}$ ]] || { echo "Bad name."; pause; return; }
-    printf 'Action: create-board\nBoard: %s\n' "$name" | queue_request
+    local name LC_ALL=C.UTF-8
+    rline name "Name, any characters (/cancel stops): " || return
+    [[ $name == /cancel ]] && return
+    name=${name#"${name%%[![:space:]]*}"}; name=${name%"${name##*[![:space:]]}"}
+    if [[ $name == *[[:cntrl:]]* ]] || (( ${#name} < 2 || ${#name} > 40 )); then
+        echo "Name: 2-40 characters."; pause; return
+    fi
+    printf 'Action: create-board\nBoard: %s\nTitle: %s\n' "$(board_slug "$name")" "$name" | queue_request
     echo "Sent. Applies in a minute. Log in again."
     pause
 }

@@ -19,7 +19,8 @@ Each board is a fixed topic. Start a new thread for each new thing you
 want to talk about.
 
 Private boards are for invited people only. Press K in the board list to
-start one. You own it and decide who may join. Other users cannot see it
+start one and give it a name, 2-40 characters of any kind ("Retro/C64 &
+Amiga" works). You own it and decide who may join. Other users cannot see it
 or read it. The sysop has administrative access to the system, so treat it
 as private among users, not as a vault.
 

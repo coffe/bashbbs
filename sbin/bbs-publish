@@ -133,11 +133,36 @@ reconcile_sysops() {
     done
 }
 
-create_board() { # create_board <board> <owner name>
-    local board=$1 owner=$2
+# A shown name as the menu shows it: first line, no control characters, at most 120
+# bytes of valid UTF-8. title_clean reads stdin.
+title_clean() { head -n 1 | LC_ALL=C.UTF-8 sed 's/[[:cntrl:]]//g' | head -c 120 | iconv -c -f UTF-8 -t UTF-8; }
+# The board's .title (written by create_board or the sysop), else its id.
+board_title() { # board_title <board>
+    local f=$BBS_ROOT/boards/$1/.title t=""
+    [[ -f $f && ! -L $f ]] && t=$(title_clean < "$f")
+    printf '%s' "${t:-$1}"
+}
+
+# A free id for a new board: the asked one, else -2 .. -9 (cut to stay within 24).
+free_board_id() { # free_board_id <board>
+    local b=$1 n
+    for n in "" -2 -3 -4 -5 -6 -7 -8 -9; do
+        b=${1:0:$((24 - ${#n}))}; b=${b%-}$n
+        [[ ! -e $BBS_ROOT/boards/$b && ! -e $META/$b.meta ]] || continue
+        getent group "bbsb-$b" >/dev/null && continue
+        printf '%s' "$b"; return 0
+    done
+    return 1
+}
+
+create_board() { # create_board <board> <owner name> [title]
+    local board=$1 owner=$2 title=${3:-}
     groupadd "bbsb-$board" || return 1
     printf 'owner=%s\ncreated=%s\n' "$owner" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$META/$board.meta" || return 1
     install -d -m 0750 -o root -g "bbsb-$board" "$BBS_ROOT/boards/$board" || return 1
+    if [[ -n $title ]]; then
+        printf '%s\n' "$title" > "$BBS_ROOT/boards/$board/.title" && chmod 0644 "$BBS_ROOT/boards/$board/.title" || return 1
+    fi
     gpasswd -a "bbs-$owner" "bbsb-$board" >/dev/null || return 1
     add_sysops "$board"
 }
@@ -494,7 +519,7 @@ handle_post() { # handle_post <file> <owner account>
 # is no longer in a private board's group, or ~bbs-<author>/.bashbbs-prefs has
 # replymail=0. The file is read strictly (a regular file, one exact line pattern).
 reply_notify() { # reply_notify <board> <parent msgid> <replier account> <new post file>
-    local board=$1 parent=$2 replier=$3 post=$4 pf author acct home prefs subj dom tmp
+    local board=$1 parent=$2 replier=$3 post=$4 pf author acct home prefs subj title dom tmp
     pf=$(post_file "$board" "$parent") || return 0
     [[ -z $(hdr_get "$pf" Deleted) ]] || return 0
     author=$(hdr_get "$pf" Author)
@@ -511,6 +536,7 @@ reply_notify() { # reply_notify <board> <parent msgid> <replier account> <new po
         [[ $(timeout 2 head -c 4096 -- "$prefs" | sed -n 's/^replymail=\([01]\)$/\1/p' | head -n 1) == 0 ]] && return 0
     fi
     subj=$(hdr_get "$pf" Subject | LC_ALL=C.UTF-8 sed 's/[[:cntrl:]]//g')
+    title=$(board_title "$board")
     dom=${BBS_MAIL_DOMAIN:-bbs.localdomain}
     tmp=$(mktemp) || return 0
     {
@@ -518,12 +544,12 @@ reply_notify() { # reply_notify <board> <parent msgid> <replier account> <new po
         printf 'Date: %s\n' "$(date -R)"
         printf 'From: %s@%s\n' "${replier#bbs-}" "$dom"
         printf 'To: %s@%s\n' "$author" "$dom"
-        printf 'Subject: Reply on %s: %s\n' "$board" "$subj"
+        printf 'Subject: Reply on %s: %s\n' "$title" "$subj"
         printf 'MIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\n\n'
-        printf '%s replied to your post "%s" on %s:\n\n' "${replier#bbs-}" "$subj" "$board"
+        printf '%s replied to your post "%s" on %s:\n\n' "${replier#bbs-}" "$subj" "$title"
         # an ANSI art block as one line, as quote_lines in menu.sh does
         sed '1,/^$/d' "$post" | awk '/^\[ANSI [0-9]+x[0-9]+\]$/ { print "[ANSI art]"; a = 1; next } a && $0 == "[/ANSI]" { a = 0; next } !a' | head -n 10
-        printf '\nRead it: B) Boards \xe2\x86\x92 %s\n' "$board"
+        printf '\nRead it: B) Boards \xe2\x86\x92 %s\n' "$title"
     } > "$tmp"
     # The recipient is on the command line, not taken from a header; -f is the replier.
     /usr/bin/env -i "$sendmail" -i -f "$replier" "$acct" < "$tmp" || true
@@ -774,10 +800,9 @@ handle_req() { # handle_req <file> <owner account>
     [[ $board =~ ^[a-z0-9][a-z0-9_-]{1,23}$ ]] || return 1
     case $action in
         create-board)
-            [[ ! -e $BBS_ROOT/boards/$board && ! -e $META/$board.meta ]] || return 1
-            getent group "bbsb-$board" >/dev/null && return 1
+            board=$(free_board_id "$board") || return 1
             (( $(owned_count "$me") < MAX_OWNED )) || return 1
-            create_board "$board" "$me"
+            create_board "$board" "$me" "$(hdr_get "$f" Title | title_clean)"
             ;;
         invite|remove)
             is_private "$board" || return 1
