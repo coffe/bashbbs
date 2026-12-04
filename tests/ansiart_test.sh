@@ -1,7 +1,7 @@
 #!/bin/bash
 # ANSI art in BashBBS (docs/ansiart.md): the publisher's Wall rules for an art greeting,
 # show_post with the feature on and off, a hostile block, quotes, and in a real pty
-# (tests/pty_drive.py) compose, edit_post and wall_write with the art editor.
+# (tests/pty_drive.py) compose, edit_post and wall_write with the art editor; G (.ans export).
 # Usage: tests/ansiart_test.sh [logfile]
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -75,6 +75,17 @@ check "hostile block: no ESC[2J" hasnt $'\e[2J' "$root/hostile"
 # a plain post is the same with the feature on and off
 printf 'Subject: x\nAuthor: alice\nDate: 2026-12-04T10:00:00Z\n\nPlain |12text\n' > "$root/q.msg"
 check "plain post unchanged by the feature" eq "$(menu ansiart=on show_post "$root/q.msg" 80)" "$(menu ansiart=off show_post "$root/q.msg" 80)"
+# G in a post or mail: the art as a .ans snapshot beside an export=ans ticket
+mkdir -p "$root/queue/xfer"
+echo q | XFER_POLL=0.1 menu ansiart=on art_export "$root/p.msg" > "$root/exp"
+tok=$(grep -o 'x.cgi/[A-Za-z0-9_-]\{22\}' "$root/exp" | head -n 1 | cut -d/ -f2)
+check "export: link shown" test -n "$tok"
+check "export: ticket says export=ans" grep -qx 'export=ans' "$root/queue/xfer/$tok"
+check "export: CP437 art with SAUCE title and author" python3 -c '
+import sys; d = open(sys.argv[1], "rb").read()
+assert d.startswith(b"\x1b[0;1;31;44mAB") and b"\xdc" in d, d[:40]
+s = d[-128:]; assert s[:7] == b"SAUCE00" and s[7:11] == b"Look" and s[42:47] == b"alice", s' "$root/queue/xfer/$tok.snap"
+pkill -f "sleep.*$root/queue/xfer/" 2>/dev/null
 check "quote_lines: art as one line" eq "$(menu ansiart=on quote_lines "$root/p.msg")" $'> See |14this:\n> [ANSI art]\n> Bye'
 
 # ---- in a pty: compose, edit_post, wall_write --------------------------------------

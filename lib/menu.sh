@@ -1978,6 +1978,11 @@ post_actions() { # post_actions <board> <file>
         ansi=${HDR[Ansi]}; cmds+="${cmds:+  }A) ANSI"; keys+=Aa
         [[ $hint == *$'\n' ]] && hint+="A: view the ANSI art" || hint+="  A: view the ANSI art"
     fi
+    # Own ANSI art (docs/ansiart.md) as a .ans download.
+    if [[ -z ${HDR[Deleted]-} ]] && feature_on ansiart && grep -qE "$ART_RE" "$f"; then
+        cmds+="${cmds:+  }G) Get .ans"; keys+=Gg
+        [[ $hint == *$'\n' ]] && hint+="G: the art as a .ans file" || hint+="  G: the art as a .ans file"
+    fi
     # An echomail post with a node address can be answered privately or saved to the address book.
     local fmail="" fsubj="" fmsg="" fline=""
     if [[ -z ${HDR[Deleted]-} ]] && ftn_author "$author" && [[ ${HDR[Node]-} =~ ^[0-9]+:[0-9]+/[0-9]+(\.[0-9]+)?$ ]]; then
@@ -2010,6 +2015,7 @@ ${hint#*$'\n'}"; fi
         [Ee]) edit_post "$board" "$f" ;;
         [Dd]) delete_post "$board" "$f" ;;
         [Aa]) view_ansi "$ansi"; return 2 ;;
+        [Gg]) art_export "$f"; return 2 ;;
         [Mm]) local LC_ALL=C.UTF-8
               [[ $fsubj == Re:* ]] || fsubj="Re: $fsubj"
               mail_write "$fmail" "${fsubj:0:60}" "$fmsg" "$f"; return 2 ;;
@@ -3231,6 +3237,10 @@ mail_actions() { # mail_actions <folder> <file> [n]
         cmds+="A) ANSI   "; keys+=Aa; hint="${hint%  Q: back}
 A: view the ANSI art  Q: back"
     fi
+    if feature_on ansiart && grep -qE "$ART_RE" "$f"; then
+        cmds+="G) Get .ans   "; keys+=Gg; hint="${hint%  Q: back}
+G: the art as a .ans file  Q: back"
+    fi
     cmds+="X) Export thread   "; keys+=Xx; hint="${hint%  Q: back}
 X: export thread  Q: back"
     if (( n > 1 )); then
@@ -3269,6 +3279,7 @@ $hint"
         [Aa]) view_ansi_mail "$f"; return 2 ;;
         [Dd]) mail_delete "$f"; return 6 ;;
         [Xx]) mail_export "$f"; return 2 ;;
+        [Gg]) art_export "$f"; return 2 ;;
     esac
     return 0
 }
@@ -4796,12 +4807,36 @@ sysop_callers_stats() {
     pause
 }
 
+# The link to a snapshot export (<token> and its <token>.snap), until it is fetched, runs
+# out or the user leaves. Leaving the screen (Q, or the call dropping) keeps the link alive
+# until it expires, like any other download link; a detached sleeper tidies up after that.
+xfer_snap_offer() { # xfer_snap_offer <token> <snap>
+    local token=$1 snap=$2 rc
+    echo
+    xfer_show_link "$token" "$(( XFER_TTL_DOWN / 60 ))"
+    xfer_wait "$XFER_TTL_DOWN" test -e "$BBS_ROOT/queue/xfer/$token.sent"
+    rc=$?
+    if (( rc == 0 )) && [[ $XFER_OUTCOME != left ]]; then
+        rm -f "$BBS_ROOT/queue/xfer/$token" "$snap"
+    else
+        setsid sh -c 'sleep "$1"; rm -f "$2" "$3"' sh "$(( XFER_TTL_DOWN + 60 ))" \
+            "$BBS_ROOT/queue/xfer/$token" "$snap" </dev/null >/dev/null 2>&1 &
+    fi
+    (( rc == 0 )) || return 1
+    case $XFER_OUTCOME in
+        done) echo "Downloaded." ;;
+        expired) echo "The link has run out." ;;
+        *) return 0 ;;
+    esac
+    pause
+}
+
 # Export of the callers log as a browser link, for sysops. The ticket says export=callers
 # and a snapshot of the log sits beside it as <token>.snap; web/x.cgi checks the owner
 # against the sysops file again and serves nothing else. See
 # thoughts/kristofer/callers-export-design.md. Ticket and snapshot are removed afterwards.
 sysop_callers_export() {
-    local log=$BBS_ROOT/state/callers.log token snap rc
+    local log=$BBS_ROOT/state/callers.log token snap
     is_sysop || return 0
     redraw
     local_header "Export callers log" "[Q] Back"
@@ -4818,25 +4853,7 @@ sysop_callers_export() {
         return 0
     fi
     echo "$(count_text "$(wc -l < "$snap")" line lines) of callers.log, UTC times."
-    echo
-    xfer_show_link "$token" "$(( XFER_TTL_DOWN / 60 ))"
-    xfer_wait "$XFER_TTL_DOWN" test -e "$BBS_ROOT/queue/xfer/$token.sent"
-    rc=$?
-    # Leaving the screen (Q, or the call dropping) keeps the link alive until it
-    # expires, like any other download link; a detached sleeper tidies up after that.
-    if (( rc == 0 )) && [[ $XFER_OUTCOME != left ]]; then
-        rm -f "$BBS_ROOT/queue/xfer/$token" "$snap"
-    else
-        setsid sh -c 'sleep "$1"; rm -f "$2" "$3"' sh "$(( XFER_TTL_DOWN + 60 ))" \
-            "$BBS_ROOT/queue/xfer/$token" "$snap" </dev/null >/dev/null 2>&1 &
-    fi
-    (( rc == 0 )) || return 1
-    case $XFER_OUTCOME in
-        done) echo "Downloaded." ;;
-        expired) echo "The link has run out." ;;
-        *) return 0 ;;
-    esac
-    pause
+    xfer_snap_offer "$token" "$snap"
 }
 
 # Export of the user's own mail (Inbox, Sent, Archive; not Trash) as a zip of threaded
@@ -4844,7 +4861,7 @@ sysop_callers_export() {
 # export=mail; the snapshot is built here, as the user, and web/x.cgi serves it only to
 # the ticket's owner. With a message file only that message's thread is exported.
 mail_export() { # mail_export [file]
-    local token snap rc one=() what="Inbox, Sent and Archive as threads"
+    local token snap one=() what="Inbox, Sent and Archive as threads"
     [[ -n ${1:-} ]] && one=(--thread "${1##*/}") && what="This thread"
     redraw
     local_header "Export mail" "[Q] Back"
@@ -4857,23 +4874,27 @@ mail_export() { # mail_export [file]
         return 0
     fi
     echo "$what, text in UTF-8 and CP437 (zip)."
-    echo
-    xfer_show_link "$token" "$(( XFER_TTL_DOWN / 60 ))"
-    xfer_wait "$XFER_TTL_DOWN" test -e "$BBS_ROOT/queue/xfer/$token.sent"
-    rc=$?
-    if (( rc == 0 )) && [[ $XFER_OUTCOME != left ]]; then
+    xfer_snap_offer "$token" "$snap"
+}
+
+# The ANSI art of a post or a mail as a .ans file (CP437, SAUCE with subject and author),
+# fetched through a browser link like the mail export. The ticket says export=ans.
+art_export() { # art_export <file>
+    local token snap who
+    redraw
+    local_header "Get the ANSI art" "[Q] Back"
+    hdr_read "$1"
+    who=${HDR[Author]-${HDR[From]-}}
+    token=$(xfer_ticket down export=ans) || { xfer_no_link; return 0; }
+    snap=$BBS_ROOT/queue/xfer/$token.snap
+    if ! ( umask 022; set -C; sed '1,/^$/d' "$1" | art_py ansiart --to-ans "${HDR[Subject]-}" "${who%%@*}" > "$snap" ) 2>/dev/null; then
         rm -f "$BBS_ROOT/queue/xfer/$token" "$snap"
-    else
-        setsid sh -c 'sleep "$1"; rm -f "$2" "$3"' sh "$(( XFER_TTL_DOWN + 60 ))" \
-            "$BBS_ROOT/queue/xfer/$token" "$snap" </dev/null >/dev/null 2>&1 &
+        echo "The art could not be exported."
+        pause
+        return 0
     fi
-    (( rc == 0 )) || return 1
-    case $XFER_OUTCOME in
-        done) echo "Downloaded." ;;
-        expired) echo "The link has run out." ;;
-        *) return 0 ;;
-    esac
-    pause
+    echo "The art as an .ans file (CP437, for PabloDraw, SyncTERM and the like)."
+    xfer_snap_offer "$token" "$snap"
 }
 
 # ---- Wall: one-line greetings -----------------------------------------------

@@ -6,7 +6,8 @@
 # knows a token can open that file. The ticket's OWNER says who it belongs to;
 # its lines (dir=up|down, id=<file id>) are checked and never run as code. An area= line
 # is for the sorter, and not read here. A download ticket may instead say export=callers:
-# a sysop's snapshot of the callers log, kept beside the ticket as <token>.snap.
+# a sysop's snapshot of the callers log, kept beside the ticket as <token>.snap;
+# export=mail and export=ans are the owner's mail zip and ANSI art, the same way.
 # A ticket expires by its ctime. Its owner can refresh that by changing the file
 # but cannot backdate it, and it only ever carries the owner's own rights.
 #
@@ -55,6 +56,10 @@ ID_RE = re.compile(r"[0-9]+-[0-9a-f]{8}")
 OWNER_RE = re.compile(r"bbs-[a-z][a-z0-9]{2,8}")
 MAX_FILES = 20          # files per ticket
 MAX_SNAP = 4 << 20      # bytes of a callers snapshot
+# export= kind: (file name stem, extension, content type)
+EXPORTS = {"callers": ("callers", ".log", "text/plain; charset=utf-8"),
+           "mail": ("mail", ".zip", "application/zip"),
+           "ans": ("art", ".ans", "application/octet-stream")}
 MAX_SLOTS = 3           # transfers at the same time; the Pi Zero has one core
 MAX_NAME = 100          # bytes, same as sbin/bbs-upload
 MAX_SECS = 1800         # no single request runs longer than this
@@ -172,12 +177,12 @@ def load_ticket(token, limits):
 
     direction = ""
     ids = []
-    export = None   # "callers" (sysop only), "mail" (any owner) or None
+    export = None   # "callers" (sysop only), "mail", "ans" (any owner) or None
     for line in data.split("\n"):
         key, _, value = line.partition("=")
         if key == "dir" and not direction:
             direction = value
-        elif key == "export" and value in ("callers", "mail"):
+        elif key == "export" and value in EXPORTS:
             export = value
         elif key == "id" and ID_RE.fullmatch(value) and value not in ids:
             ids.append(value)
@@ -216,9 +221,8 @@ def send_export(ticket):
             or st.st_size > MAX_SNAP):
         return gone("404 Not Found", "That export is no longer here.")
     day = time.strftime("%Y%m%d", time.gmtime(st.st_mtime))
-    mail = ticket.export == "mail"
-    name = "mail-" + day + ".zip" if mail else "callers-" + day + ".log"
-    ctype = "application/zip" if mail else "text/plain; charset=utf-8"
+    stem, ext, ctype = EXPORTS[ticket.export]
+    name = stem + "-" + day + ext
     head = [f"Content-Length: {st.st_size}", f'Content-Disposition: attachment; filename="{name}"',
             "Accept-Ranges: none"]
     if os.environ.get("REQUEST_METHOD") == "HEAD":

@@ -13,7 +13,8 @@ outside (see below).
   Confirm with y to send. At most 8192 bytes. Where ANSI art is on, Ctrl-T
   in the editor opens the paint program (chapter 4), and a menu follows
   the text instead: S) Send, A) ANSI art, E) Edit text, P) Preview,
-  Q) Cancel. With art up to 16000 bytes in all.
+  Q) Cancel. With art up to 16000 bytes in all. G on a mail with art
+  gives a link to it as an .ans file.
 - R replies. Answer Y to "Quote?" and the message starts as "> " lines:
   write your answers between them.
 - Sent: a copy of everything you sent is kept.

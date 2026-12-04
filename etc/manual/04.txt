@@ -51,7 +51,8 @@ Reading and writing:
   (F1-F10 always draw them), Backspace erases, Ctrl-Z saves.
   Ctrl-C or Esc opens a menu with Save, Preview and Abort. A post can be
   only art: save the text empty. E on your own post edits text and art
-  again. Not in the echo areas.
+  again. Not in the echo areas. G on a post with art gives a link to it
+  as an .ans file, for PabloDraw or SyncTERM.
 
 Echo areas: press E in Public boards. They come from FidoNet-style nets
 such as fsxNet and are shared with other BBSes there, so what you write

@@ -162,6 +162,7 @@ def to_ans(rows, title="", author=""):
     import time
 
     def field(s, n):
+        s = "".join(c if c.isprintable() else " " for c in s)
         return s.encode("cp437", "replace")[:n].ljust(n, b" ")
     sauce = (b"SAUCE00" + field(title, 35) + field(author, 20) + field("", 20)
              + time.strftime("%Y%m%d").encode() + struct.pack("<IBBHHHHBB", len(data), 1, 1, w, h, 0, 0, 0, 0)
@@ -324,18 +325,18 @@ def main(args):
     if args == ["--selftest"]:
         _selftest()
         return 0
-    if args == ["--to-ans"]:
+    if args[:1] == ["--to-ans"] and len(args) <= 3:
         found = find(sys.stdin.read(1 << 16))
         if not found:
             sys.exit("ansiart: no valid art block on stdin")
-        sys.stdout.buffer.write(to_ans(found[2]))
+        sys.stdout.buffer.write(to_ans(found[2], *args[1:]))
         return 0
     if len(args) == 2 and args[0] == "--from-ans":
         with open(args[1], "rb") as f:
             rows = from_ans(f.read(1 << 20))
         sys.stdout.write(serialize(rows) + "\n")
         return 0
-    sys.exit("usage: ansiart.py --selftest | --to-ans < block | --from-ans FILE | --show WIDTH [--color]\n"
+    sys.exit("usage: ansiart.py --selftest | --to-ans [TITLE [AUTHOR]] < body | --from-ans FILE | --show WIDTH [--color]\n"
              "       | --split BODY TEXT ART | --wall FILE MAXCHARS")
 
 

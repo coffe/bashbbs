@@ -152,6 +152,13 @@ check "cgi: relative path refused" eq "$(status)" 404
 printf 'dir=down\nexport=../../sysops\n' > "$root/queue/xfer/BBBBBBBBBBBBBBBBBBBBB1"
 cgi BBBBBBBBBBBBBBBBBBBBB1
 check "cgi: export with another value refused" eq "$(status)" 404
+# export=ans (lib/menu.sh art_export): any owner, an .ans attachment.
+printf 'dir=down\nexport=ans\n' > "$root/queue/xfer/$T"; printf 'art\r\n\032SAUCE00' > "$root/queue/xfer/$T.snap"
+cgi $T bbs-alice
+check "cgi: ans ticket served to its owner" eq "$(status)" 200
+check "cgi: file name art-DATE.ans" grep -qaE 'filename="art-[0-9]{8}\.ans"' "$root/.out"
+check "cgi: ans body" grep -qa 'SAUCE00' "$root/.out"
+rm -f "$root/queue/xfer/$T"*
 
 rm -rf "$root"
 echo "callers_stats_test: $pass passed, $fail failed"

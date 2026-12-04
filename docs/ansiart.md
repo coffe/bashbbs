@@ -35,6 +35,10 @@ bbs-publish, Postfix, Maildir, the post history and edit-post without new files:
 - `wall_write`: T or A; bbs-publish `handle_wall` checks an art greeting with
   `ansiart.py --wall` (one text line of 140 characters, a block of 79 x 6, 4096 bytes)
   and writes the block anew.
+- `art_export` (G in post_actions and mail_actions): the block as .ans (CP437, SAUCE
+  with subject and author) through an `export=ans` xfer ticket, like the mail export;
+  `xfer_snap_offer` is the shared link/wait/tidy step. web/x.cgi serves it as
+  art-DATE.ans to the ticket's owner only.
 - Quotes (quote_lines, fse.quote), reply notices and mail export show the block as
   `[ANSI art]` or as plain glyphs. Echomail and netmail never get art from the menu.
 
