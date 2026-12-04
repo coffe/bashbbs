@@ -166,8 +166,6 @@ class Art:
             left = " Background: " + " ".join(ansiart.sgr(15 if n < 7 else 0, n) + HEX[n] + REV for n in range(8))
         elif self.note:
             left = plain = " " + self.note
-        elif self.blocks:
-            left = plain = " Blocks (^T off): " + " ".join(n + b for n, b in zip(NUMS, BLOCKS))
         else:
             left = plain = HELP
         right = " %sAb%s %d,%d %d/%dB " % (ansiart.sgr(self.fg, self.bg), REV, self.x + 1, self.y + 1,
@@ -177,6 +175,16 @@ class Art:
         if vis(left) > room:
             left = plain[:room]
         return REV + left + " " * (room - vis(left) - vis(right)) + right
+
+    def blockbar(self):
+        """The last row in block mode: the digits and their blocks in the colour."""
+        room = self.cols - 1
+        plain = " Blocks (^T off): " + " ".join(n + b for n, b in zip(NUMS, BLOCKS))
+        if len(plain) > room:
+            return REV + plain[:room]
+        bar = " Blocks (^T off): " + " ".join(n + ansiart.sgr(self.fg, self.bg) + b + REV
+                                              for n, b in zip(NUMS, BLOCKS))
+        return REV + bar + " " * (room - len(plain))
 
     def draw(self):
         """The bytes that bring the screen up to date."""
@@ -198,7 +206,7 @@ class Art:
                 return "".join(out)
         if self.preview:
             return ""
-        vw, vh = min(self.w, self.cols - 1), self.rows - 1
+        vw, vh = min(self.w, self.cols - 1), self.rows - 1 - self.blocks
         self.top = min(max(self.top, self.y - vh + 1), self.y)
         self.left = min(max(self.left, self.x - vw + 1), self.x)
         want = [self.status()]
@@ -208,6 +216,8 @@ class Art:
                 want.append(ansiart.render([self.grid[n][self.left:self.left + vw]])[0])
             else:  # under the canvas: one rule where it ends
                 want.append("\x1b[0;1;30m" + "-" * vw if n == self.h else "")
+        if self.blocks:
+            want.append(self.blockbar())
         for r, s in enumerate(want):
             if s != self.shown[r]:
                 out.append("\x1b[%d;1H%s\x1b[0m\x1b[K" % (r + 1, s))
@@ -250,6 +260,17 @@ def _selftest():
     b = Art(24, 80)
     keys(b, "\x14", "1", "1", "\x06", "c", "4", "\x14", "1")
     assert b.block() == "[ANSI 4x1]\n░░|12█1\n[/ANSI]" and not b.blocks, repr(b.block())
+    # the block bar stays on the last row, also while a colour is picked
+    v = Art(6, 60)
+    keys(v, "\x14", "\x06")
+    v.draw()
+    assert "Foreground" in v.shown[0] and "Blocks" in v.shown[5] and "4\x1b[0;37;40m█" in v.shown[5]
+    keys(v, "c", *["down"] * 9)
+    v.draw()
+    assert "Blocks" in v.shown[5] and "4\x1b[0;1;31;40m█" in v.shown[5] and v.y - v.top == 3, (v.shown, v.top)
+    keys(v, "\x14")
+    v.draw()
+    assert "Blocks" not in v.shown[5]
     # erase: Backspace, Del, ^Y; End goes past the last drawn cell
     keys(e, "\x7f", "del", "up", "end")
     assert e.block() == "[ANSI 5x2]\nHi|12x|17 █\n|17|12▄\n[/ANSI]" and e.x == 5, (e.block(), e.x)
