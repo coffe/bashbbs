@@ -7,6 +7,8 @@
 showoff=off
 # wall: the Wall, one-line greetings (main menu 2, W)
 wall=off
+# ansiart: ANSI art in posts, mail and Wall greetings (docs/ansiart.md); off shows art as text
+ansiart=off
 # news: the News reader (main menu 3); news posts keep arriving while it is off
 news=off
 # news.qr: a QR code with a short link under each news post (needs web)

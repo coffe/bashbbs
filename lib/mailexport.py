@@ -10,6 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import wrap      # noqa: E402
 import cp437     # noqa: E402  (registers the bbs_cp437 error handler)
+import ansiart   # noqa: E402  (ANSI art in a body: plain glyph lines)
 
 W = 76
 CAP = 3_500_000
@@ -97,7 +98,7 @@ def load(home):
                 subj = hdr(m, "Subject")
                 msgs.append(dict(
                     folder=folder, name=n.split(":")[0], mid=mid, ts=ts, frm=hdr(m, "From"), to=hdr(m, "To"),
-                    date=hdr(m, "Date"), subj=subj, body=clean(body).strip("\n"),
+                    date=hdr(m, "Date"), subj=subj, body=ansiart.as_text(clean(body)).strip("\n"),
                     fid=hdr(m, "X-Fido-Msgid"),
                     refs=ids(hdr(m, "In-Reply-To") + " " + hdr(m, "References")),
                     freply=hdr(m, "X-Fido-Reply"), ns=norm_subject(subj),

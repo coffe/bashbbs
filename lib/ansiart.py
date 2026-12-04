@@ -19,6 +19,10 @@ shows as the plain text it is.
 No re import (python3 -I -S starts faster on a Pi Zero).
 Self-check: ansiart.py --selftest
 CLI: ansiart.py --to-ans < block > file.ans     ansiart.py --from-ans file.ans > block
+     ansiart.py --show WIDTH [--color] < body   "i j" (the block's lines i..j-1, 1-based),
+                                                then the block drawn; exit 1: no block
+     ansiart.py --split BODY TEXT ART           the text without the block, and the block
+     ansiart.py --wall FILE MAXCHARS            a Wall greeting with art, checked, cleaned
 """
 import sys
 
@@ -218,10 +222,105 @@ def _selftest():
     assert ans[-128:-121] == b"SAUCE00" and ans[:-129].endswith(b"\x1b[0m\r\n")
     assert from_ans(ans) == got, from_ans(ans)
     assert from_ans(b"\x1b[1;5;33;45mX\x1b[7mY")[0][:2] == [("X", 14, 5), ("Y", 5, 6)]
+    # show, split, wall
+    body = "Hello\n\n" + b + "\nBye"
+    out = show(body, 80, False)
+    assert out == ["3 7", "A|", " ▄"], out
+    assert show(body, 1, True)[-1].startswith("(the art is 2") and show("no art", 80, True) is None
+    assert split(body) == ("Hello\n\nBye", b) and split(b) == ("", b) and split("x\n") == ("x\n", "")
+    assert wall(("Hi there\n" + b + "\n").encode(), 140) == "Hi there\n" + b
+    assert wall(b.encode(), 140) == b
+    for bad in ["Hi\nmore\n" + b, "x" * 141 + "\n" + b, b + "\ntail", "just text",
+                "[ANSI 1x7]\n" + "a\n" * 7 + "[/ANSI]", "[ANSI 1x1]\n \n[/ANSI]"]:
+        assert wall(bad.encode(), 140) is None, bad
+    assert wall(b"\xff\n" + b.encode(), 140) is None
+    assert as_text(body) == "Hello\n\nA|\n ▄\nBye" and as_text("x") == "x"
     print("ansiart.py selftest ok")
 
 
+def show(body, width, color):
+    """For show_post: "i j" and the drawn lines, or None when there is no block."""
+    found = find(body)
+    if not found:
+        return None
+    i, j, rows = found
+    out = ["%d %d" % (i + 1, j + 1)] + render(rows, max(1, min(width, MAX_W)), color)
+    if len(rows[0]) > width:
+        out.append("(the art is %d columns wide, this window %d)" % (len(rows[0]), width))
+    return out
+
+
+def as_text(body):
+    """The body with its block as plain glyph lines (mail export)."""
+    found = find(body)
+    if not found:
+        return body
+    i, j, rows = found
+    lines = body.split("\n")
+    return "\n".join(lines[:i] + plain(rows) + lines[j:])
+
+
+def split(body):
+    """(text, block) of a body: the text around the block, the block canonical.
+    No block: (body, "")."""
+    found = find(body)
+    if not found:
+        return body, ""
+    i, j, rows = found
+    lines = body.split("\n")
+    before, after = lines[:i], lines[j:]
+    while before and not before[-1].strip():
+        before.pop()
+    while after and not after[-1].strip():
+        after.pop()
+    text = "\n".join(before + ([""] + after if before and after else after))
+    return text, serialize(rows)
+
+
+def wall(data, max_chars):
+    """A Wall greeting with art: at most one text line (max_chars, no control or format
+    characters), then one block of at most WALL_H rows, nothing else. The greeting as
+    it is published (the block written anew), or None."""
+    import unicodedata
+    try:
+        lines = data.decode("utf-8").rstrip("\n").split("\n")
+    except UnicodeDecodeError:
+        return None
+    text = ""
+    if lines and not header(lines[0], WALL_H):
+        text = "".join(c for c in lines.pop(0) if unicodedata.category(c) not in ("Cc", "Cf", "Zl", "Zp")).strip()
+        if len(text) > max_chars:
+            return None
+    found = find("\n".join(lines), WALL_H)
+    if not found or found[0] != 0 or found[1] != len(lines):
+        return None
+    block = serialize(found[2])
+    if not block:
+        return None
+    return (text + "\n" if text else "") + block
+
+
 def main(args):
+    if len(args) in (2, 3) and args[0] == "--show" and args[1].isdigit():
+        out = show(sys.stdin.read(1 << 16), int(args[1]), args[2:] == ["--color"])
+        if out is None:
+            return 1
+        sys.stdout.write("\n".join(out) + "\n")
+        return 0
+    if len(args) == 4 and args[0] == "--split":
+        with open(args[1], encoding="utf-8", errors="replace") as f:
+            text, block = split(f.read(1 << 16))
+        for path, s in ((args[2], text), (args[3], block)):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(s + "\n" if s.strip() else "")
+        return 0
+    if len(args) == 3 and args[0] == "--wall" and args[2].isdigit():
+        with open(args[1], "rb") as f:
+            out = wall(f.read(1 << 14), int(args[2]))
+        if out is None:
+            return 1
+        sys.stdout.write(out)
+        return 0
     if args == ["--selftest"]:
         _selftest()
         return 0
@@ -236,7 +335,8 @@ def main(args):
             rows = from_ans(f.read(1 << 20))
         sys.stdout.write(serialize(rows) + "\n")
         return 0
-    sys.exit("usage: ansiart.py --selftest | --to-ans < block | --from-ans FILE")
+    sys.exit("usage: ansiart.py --selftest | --to-ans < block | --from-ans FILE | --show WIDTH [--color]\n"
+             "       | --split BODY TEXT ART | --wall FILE MAXCHARS")
 
 
 if __name__ == "__main__":

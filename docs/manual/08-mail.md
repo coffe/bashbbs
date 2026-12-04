@@ -10,7 +10,10 @@ outside (see below).
 - Write: type the user's name (for example kitty), a subject, then the
   text in the same full-screen editor as on the boards (chapter 4): a line
   with only a single . saves, Ctrl-C or Esc opens a menu with Abort.
-  Confirm with y to send. At most 8192 bytes.
+  Confirm with y to send. At most 8192 bytes. Where ANSI art is on, a menu
+  follows the text instead: S) Send, A) ANSI art (the paint program of
+  chapter 4), E) Edit text, P) Preview, Q) Cancel. With art up to 16000
+  bytes in all.
 - R replies. Answer Y to "Quote?" and the message starts as "> " lines:
   write your answers between them.
 - Sent: a copy of everything you sent is kept.

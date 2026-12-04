@@ -59,6 +59,8 @@ WALL=$BBS_ROOT/wall              # one-line greetings, world readable, newest 10
 WALL_KEEP=100
 WALL_MAX_BYTES=1024
 WALL_MAX_CHARS=140
+WALL_ART_BYTES=4096              # a greeting with ANSI art (docs/ansiart.md): 79 x 6 at most
+ANSIART=${BBS_ANSIART:-/usr/local/lib/bashbbs/ansiart.py}
 WALL_LOCK=$STATE/wall.lock
 NETMAIL_OUT=$STATE/fido/netmail/out    # read by bbs-fido scan, root only
 NETMAIL_LOG=$STATE/fido/netmail/day.log  # "YYYY-MM-DD account" per accepted netmail, for the day limit
@@ -519,7 +521,8 @@ reply_notify() { # reply_notify <board> <parent msgid> <replier account> <new po
         printf 'Subject: Reply on %s: %s\n' "$board" "$subj"
         printf 'MIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\n\n'
         printf '%s replied to your post "%s" on %s:\n\n' "${replier#bbs-}" "$subj" "$board"
-        sed '1,/^$/d' "$post" | head -n 10
+        # an ANSI art block as one line, as quote_lines in menu.sh does
+        sed '1,/^$/d' "$post" | awk '/^\[ANSI [0-9]+x[0-9]+\]$/ { print "[ANSI art]"; a = 1; next } a && $0 == "[/ANSI]" { a = 0; next } !a' | head -n 10
         printf '\nRead it: B) Boards \xe2\x86\x92 %s\n' "$board"
     } > "$tmp"
     # The recipient is on the command line, not taken from a header; -f is the replier.
@@ -843,8 +846,13 @@ wall_trim() {
 # Publish one greeting. Returns 0 done, 1 rejected, 2 temporary (retry next run).
 handle_wall() { # handle_wall <file> <owner account>
     local f=$1 owner=$2 text msgid stamp ns tmp
-    (( $(stat -c %s "$f") <= WALL_MAX_BYTES )) || return 1
-    text=$(python3 -I -c "$WALL_CLEAN" "$f" "$WALL_MAX_CHARS") || return 1
+    if grep -q '^\[ANSI ' "$f"; then  # ANSI art: checked, and the block written anew
+        (( $(stat -c %s "$f") <= WALL_ART_BYTES )) || return 1
+        text=$(python3 -I "$ANSIART" --wall "$f" "$WALL_MAX_CHARS") || return 1
+    else
+        (( $(stat -c %s "$f") <= WALL_MAX_BYTES )) || return 1
+        text=$(python3 -I -c "$WALL_CLEAN" "$f" "$WALL_MAX_CHARS") || return 1
+    fi
     [[ -n $text ]] || return 1
 
     # The name is taken under the lock, so the order of names is the order of publication.

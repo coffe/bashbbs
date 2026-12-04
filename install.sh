@@ -46,6 +46,8 @@ install -m 0644 "$src/lib/features.sh" /usr/local/lib/bashbbs/features.sh
 install -m 0644 "$src/lib/diz.py" /usr/local/lib/bashbbs/diz.py
 install -m 0644 "$src/lib/cp437.py" /usr/local/lib/bashbbs/cp437.py
 install -m 0644 "$src/lib/fse.py" /usr/local/lib/bashbbs/fse.py
+install -m 0644 "$src/lib/ansiart.py" /usr/local/lib/bashbbs/ansiart.py
+install -m 0644 "$src/lib/ansiedit.py" /usr/local/lib/bashbbs/ansiedit.py
 install -m 0644 "$src/lib/ansirender.py" /usr/local/lib/bashbbs/ansirender.py
 install -m 0755 "$src/bin/bbs-shell" /usr/local/sbin/bbs-shell
 install -m 0755 "$src/sbin/bbs-provision" /usr/local/sbin/bbs-provision

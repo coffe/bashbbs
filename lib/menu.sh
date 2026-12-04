@@ -1527,7 +1527,7 @@ show_post() {
     [[ -n $edited ]] && echo "edited $(local_time "$edited")"
     printf '%*s\n' "$width" '' | tr ' ' '-'
     echo
-    sed '1,/^$/d' "$file" | safe | wrap_text --keep-lines "$width" | pipe_colours
+    show_body "$file" "$width"
 }
 
 # Pipe colour codes (Renegade, Mystic: |00-|15 text, |16-|23 background) become SGR,
@@ -2044,23 +2044,30 @@ view_ansi_mail() { # view_ansi_mail <mail file>
 # Ask for a new subject and, optionally, a new text. Enter keeps the old subject.
 # The publisher keeps the old version in its history.
 edit_post() { # edit_post <board> <file>
-    local board=$1 f=$2 subject new body
+    local board=$1 f=$2 subject new body keys="KkNnQq" line="K) Keep text   N) New text   Q) Cancel" d=""
     subject=$(post_hdr "$f" Subject)
     echo
     echo "Subject: $(list_fit "$(( $(list_width) - 9 ))" "$subject")"
     rline new "New subject ([Enter] keeps): " || return
     new=$(printf '%s' "$new" | safe | head -c 100)
     [[ -n $new ]] && subject=$new
+    art_ok && keys+=Ee line="K) Keep text   E) Edit text and art   N) New text   Q) Cancel"
     while true; do
         drain_input   # before the prompt is drawn, never between it and the read
-        keyline "K) Keep text   N) New text   Q) Cancel"
-        menu_key "> " "KkNnQq" "K: keep the text   N: write new text
-Q: cancel the edit" local || return
+        keyline "$line"
+        menu_key "> " "$keys" "K: keep the text   N: write new text
+E: change the text and the ANSI art   Q: cancel the edit" local || return
         [[ $MKEY == '?' ]] || break
         redraw
     done
     [[ $MKEY == [Qq] ]] && return
-    if [[ $MKEY == [Nn] ]]; then
+    if [[ $MKEY == [Ee] ]]; then
+        d=$(mktemp -d) || return
+        sed '1,/^$/d' "$f" > "$d/old"
+        art_py ansiart --split "$d/old" "$d/text" "$d/art" || { rm -rf "$d"; return; }
+        if ! art_menu "$d" 16000 16000 "$subject"; then rm -rf "$d"; return; fi
+        body=$(cat "$d/body"); rm -rf "$d"
+    elif [[ $MKEY == [Nn] ]]; then
         body=$(read_body) || return
     else
         body=$(sed '1,/^$/d' "$f")
@@ -2098,13 +2105,85 @@ delete_post() { # delete_post <board> <file>
 # stdout, starting with the message to quote as "> " lines (the reply goes between
 # them). Save refuses a text over max bytes. Fails when cancelled. fse_ok first.
 fse_ok() { [[ -t 0 && -t 2 && -r ${BBS_FSE:-$LIB/fse.py} ]]; }
-fse_edit() { # fse_edit <max bytes> [message to quote]
+fse_edit() { # fse_edit <max bytes> [message to quote] [more fse.py options]
     local fse=${BBS_FSE:-$LIB/fse.py} color=
     (( COLOR )) && color=--color
     # Imported, not run by path, so the compiled module in __pycache__ is used.
     python3 -I -S -c 'import sys; sys.path.insert(0, sys.argv[1]); import fse; sys.exit(fse.main(sys.argv[2:]))' \
-        "${fse%/*}" --max-bytes "$1" ${2:+--quote "$2"} $color | safe
+        "${fse%/*}" --max-bytes "$1" ${2:+--quote "$2"} $color "${@:3}" | safe
     return "${PIPESTATUS[0]}"
+}
+
+# ANSI art (docs/ansiart.md): one [ANSI WxH] block in a body, pipe codes and CP437
+# glyphs only, never an ESC. lib/ansiart.py checks and draws it, lib/ansiedit.py is the
+# editor; both sit next to fse.py. Everything here is off unless the feature ansiart is on.
+ART_RE='^\[ANSI [0-9]{1,2}x[0-9]{1,2}\]$'
+art_py() { # art_py <ansiart|ansiedit> [args]: imported, so __pycache__ is used
+    local dir=${BBS_FSE:-$LIB/fse.py}
+    python3 -I -S -c 'import sys; sys.path.insert(0, sys.argv[1]); m = __import__(sys.argv[2]); sys.exit(m.main(sys.argv[3:]))' \
+        "${dir%/*}" "$@"
+}
+# The art menu is offered after the text: the feature is on and the full-screen editor runs.
+art_ok() { feature_on ansiart && fse_ok; }
+
+# The body of a post, a mail or a greeting, wrapped to width and pipe-coloured as always.
+# With the feature on, a valid art block is drawn by ansiart.py as it was made (never
+# wrapped, cut at the width); the text around it goes the usual way. "plain": no pipe colours.
+show_body() { # show_body <file> <width> [plain]
+    local out i j colour=pipe_colours color=""
+    [[ ${3:-} == plain ]] && colour="cat"
+    (( COLOR )) && color=--color
+    if feature_on ansiart && grep -qE "$ART_RE" "$1" &&
+        out=$(sed '1,/^$/d' "$1" | art_py ansiart --show "$2" $color); then
+        read -r i j <<< "${out%%$'\n'*}"
+        sed '1,/^$/d' "$1" | head -n "$((i - 1))" | safe | wrap_text --keep-lines "$2" | $colour
+        printf '%s\n' "${out#*$'\n'}"
+        sed '1,/^$/d' "$1" | tail -n "+$j" | safe | wrap_text --keep-lines "$2" | $colour
+        return
+    fi
+    sed '1,/^$/d' "$1" | safe | wrap_text --keep-lines "$2" | $colour
+}
+
+# The text in the full-screen editor (it may stay empty), then art_menu. <dir> is an
+# empty mktemp -d; on Send its body file holds the message body. Fails on Cancel.
+art_compose() { # art_compose <dir> <text max bytes> <body max bytes> <subject> [message to quote]
+    fse_edit "$2" "${5:-}" --allow-empty > "$1/text" || return 1
+    : > "$1/art"
+    art_menu "$@"
+}
+
+# After the text: S) Send  A) ANSI art  E) Edit text  P) Preview  Q) Cancel, until Send or
+# Cancel. <dir>/text and <dir>/art hold the parts; A runs the art editor on art, E the
+# full-screen editor on text. On Send <dir>/body is the text, a blank line and the art.
+# Send stays in the menu while there is nothing of one's own or the body is too big.
+art_menu() { # art_menu <dir> <text max bytes> <body max bytes> <subject>
+    local d=$1 width n
+    while true; do
+        drain_input
+        keyline "S) Send   A) ANSI art   E) Edit text   P) Preview   Q) Cancel"
+        menu_key "> " "SsAaEePpQq" "S: send it   A: draw or change the ANSI art
+E: change the text   P: see it as others will   Q: throw it away" local || return 1
+        echo
+        { cat "$d/text"; [[ -s $d/text && -s $d/art ]] && echo; cat "$d/art"; } > "$d/body"
+        case $MKEY in
+            [Ss])
+                n=$(wc -c < "$d/body")
+                if ! grep -qv -e '^>' -e '^[[:space:]]*$' "$d/body"; then echo "Nothing of your own to send yet."
+                elif (( n > $3 )); then echo "Too long: $n bytes, at most $3."
+                else return 0; fi ;;
+            [Qq]) return 1 ;;
+            [Aa]) art_py ansiedit --in "$d/art" > "$d/new" && mv -f "$d/new" "$d/art" ;;
+            [Ee]) fse_edit "$2" "" --text "$d/text" --allow-empty > "$d/new" && mv -f "$d/new" "$d/text" ;;
+            [Pp])
+                printf 'Subject: %s\nAuthor: %s\nDate: %s\n\n' "$4" "$me" "$(date -R)" > "$d/show"
+                cat "$d/body" >> "$d/show"
+                redraw
+                term_width_to width
+                show_post "$d/show" "$width"
+                echo
+                pause ;;
+        esac
+    done
 }
 
 # The text of a post on stdout, at most 200 lines. Used by compose and edit.
@@ -2134,10 +2213,13 @@ reply_to() { # reply_to <board> <file>
     compose "$1" "$(post_hdr "$2" Msgid)" "$(printf '%s' "$subject" | head -c 100)" "$2"
 }
 
+# An ANSI art block as the one line [ANSI art] (quotes, notices).
+art_hide() { awk '/^\[ANSI [0-9]+x[0-9]+\]$/ { print "[ANSI art]"; a = 1; next } a && $0 == "[/ANSI]" { a = 0; next } !a'; }
+
 # At most 6 lines of a post's text, each with "> " before. Lines that already start with
 # ">" (an older quote) and blank lines are skipped, so quotes do not pile up.
 quote_lines() { # quote_lines <file>
-    sed '1,/^$/d' "$1" | safe | grep -v -e '^>' -e '^[[:space:]]*$' | head -n 6 | sed 's/^/> /'
+    sed '1,/^$/d' "$1" | safe | art_hide | grep -v -e '^>' -e '^[[:space:]]*$' | head -n 6 | sed 's/^/> /'
 }
 
 # Said when a wall greeting or a board post has no text; nothing is sent.
@@ -2147,7 +2229,7 @@ empty_post() { echo "Empty - no text! Nothing sent, the void thanks you for your
 # into boards/. Users cannot write into boards/ themselves.
 # A reply passes a default subject and the post to quote; Enter keeps the subject.
 compose() { # compose <board> <parent> [default subject] [post to quote]
-    local board=$1 parent=$2 defsub=${3:-} quote=${4:-} subject tmp body left=""
+    local board=$1 parent=$2 defsub=${3:-} quote=${4:-} subject tmp body left="" d
     if is_fido "$board" && left=$(echo_left) && (( left == 0 )); then
         echo "You have used today's $ECHO_DAY_MAX echo posts."
         echo "New ones at 00:00 UTC."
@@ -2166,7 +2248,13 @@ compose() { # compose <board> <parent> [default subject] [post to quote]
         echo
         [[ $MKEY == [Nn] ]] && quote=""
     fi
-    body=$(read_body "$quote") || { echo "Cancelled, nothing sent."; pause; return; }
+    if art_ok && ! is_fido "$board"; then
+        d=$(mktemp -d) || return
+        if ! art_compose "$d" 16000 16000 "$subject" "$quote"; then rm -rf "$d"; echo "Cancelled, nothing sent."; pause; return; fi
+        body=$(cat "$d/body"); rm -rf "$d"
+    else
+        body=$(read_body "$quote") || { echo "Cancelled, nothing sent."; pause; return; }
+    fi
     # Only quote lines is no post either.
     grep -qv -e '^>' -e '^[[:space:]]*$' <<< "$body" || { empty_post; return; }
     # bbs-publish drops a post file over 16384 bytes without a word.
@@ -2421,7 +2509,7 @@ mail_body() { # mail_body [message to quote]
 # Send one message and keep a copy in Sent. The body is read from stdin.
 # The sender is the login account. Nothing from the environment or the input sets it.
 mail_send() { # mail_send <name> <subject> [in-reply-to] [message to quote]
-    local to=$1 subject=$2 reply=${3:-} quote=${4:-} acct host tmp
+    local to=$1 subject=$2 reply=${3:-} quote=${4:-} acct host tmp d
     valid_user "$me" || return 1
     acct=$(resolve_local "$to") || return 1
     to=$(pm_name "$to")
@@ -2436,8 +2524,14 @@ mail_send() { # mail_send <name> <subject> [in-reply-to] [message to quote]
         [[ $reply =~ $MAIL_MSGID_RE ]] && printf 'In-Reply-To: %s\n' "$reply"
         printf '\n'
     } > "$tmp"
-    if ! mail_body "$quote" >> "$tmp"; then rm -f "$tmp"; echo "Not sent."; pause; return 1; fi
-    if ! read_confirm "Send? [y/N] "; then rm -f "$tmp"; echo "Not sent."; pause; return 1; fi
+    if art_ok; then  # the text at most 8192 bytes as always, with art 16000 in all
+        d=$(mktemp -d) || { rm -f "$tmp"; return 1; }
+        if ! art_compose "$d" 8192 16000 "$subject" "$quote"; then rm -rf "$d" "$tmp"; echo "Not sent."; pause; return 1; fi
+        cat "$d/body" >> "$tmp"; rm -rf "$d"
+    else
+        if ! mail_body "$quote" >> "$tmp"; then rm -f "$tmp"; echo "Not sent."; pause; return 1; fi
+        if ! read_confirm "Send? [y/N] "; then rm -f "$tmp"; echo "Not sent."; pause; return 1; fi
+    fi
     # The recipient goes on the command line, so the To header cannot change delivery.
     # env -i: sendmail runs with an empty environment, and -f is always bbs-<login>.
     if /usr/bin/env -i "$sendmail" -i -f "bbs-$me" "$acct" < "$tmp"; then
@@ -4788,16 +4882,34 @@ wall_entry() { # wall_entry <file> <width>
         esac
     done < "$file"
     echo "$(local_time "$date")  by $author"
-    sed '1,/^$/d' "$file" | safe | wrap_text --keep-lines "$width"
+    show_body "$file" "$width" plain
 }
 
 # Write one greeting into the queue. Empty input cancels.
+# With ansiart on and the full-screen editor: T) Text or A) an ANSI greeting, art of at most
+# 79 x 6 and a text line above it; bbs-publish checks it again (ansiart.py --wall).
 wall_write() {
-    local text len tmp
-    echo "Greeting, max $WALL_MAX_CHARS chars. [Enter] Back."
-    rline text "> " || return
-    text=$(printf '%s' "$text" | safe)
-    [[ -n ${text//[[:space:]]/} ]] || { empty_post; return; }
+    local text len tmp art=""
+    if art_ok; then
+        drain_input
+        keyline "T) Text greeting   A) ANSI greeting   Q) Back"
+        menu_key "> " "TtAaQq" "T: a line of text   A: draw a small ANSI picture (79 x 6)" local || return
+        echo
+        [[ $MKEY == [Qq] ]] && return
+        if [[ $MKEY == [Aa] ]]; then
+            art=$(art_py ansiedit --max-rows 6 --max-bytes 4000) || return
+            [[ -n $art ]] || { empty_post; return; }
+            echo "A line above the art, max $WALL_MAX_CHARS chars. [Enter] None."
+            rline text "> " || return
+            text=$(printf '%s' "$text" | safe)
+        fi
+    fi
+    [[ -z $art ]] && echo "Greeting, max $WALL_MAX_CHARS chars. [Enter] Back."
+    if [[ -z $art ]]; then
+        rline text "> " || return
+        text=$(printf '%s' "$text" | safe)
+        [[ -n ${text//[[:space:]]/} ]] || { empty_post; return; }
+    fi
     len=$(printf '%s' "$text" | LC_ALL=C.UTF-8 wc -m)
     if (( len > WALL_MAX_CHARS )); then
         echo "Too long ($len/$WALL_MAX_CHARS characters)."
@@ -4805,7 +4917,7 @@ wall_write() {
         return
     fi
     tmp=$(mktemp "$BBS_ROOT/queue/incoming/.tmp.XXXXXX") || return
-    printf '%s\n' "$text" > "$tmp"
+    { [[ -n ${text//[[:space:]]/} ]] && printf '%s\n' "$text"; [[ -n $art ]] && printf '%s\n' "$art"; } > "$tmp"
     mv -f "$tmp" "$BBS_ROOT/queue/incoming/$(date +%s%N)-$(cat /proc/sys/kernel/random/uuid).wall"
     echo "Sent. Appears within a minute."
     pause

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Full-screen editor for a board post or a mail (FSE).
 
-Usage: fse.py [--quote FILE] [--color] [--max-lines N] [--max-bytes N]
+Usage: fse.py [--quote FILE | --text FILE] [--allow-empty] [--color] [--max-lines N] [--max-bytes N]
   --quote FILE   start with FILE's text (after the header) as "> " lines, so the
                  reply can be written between them
+  --text FILE    start with FILE's text, to edit it again (instead of --quote)
+  --allow-empty  save also without own text (ANSI art can still follow)
   --color        quote lines in cyan
   --max-bytes N  save refuses a longer text (UTF-8, line ends included) and says so,
                  so the caller never has to throw a too-long text away
@@ -68,6 +70,7 @@ class Editor:
         self.color = color
         self.max = max_lines
         self.max_bytes = None
+        self.allow_empty = False  # --allow-empty: ANSI art can follow, so save without text
         self.menu = False
         self.note = ""
         self.last = ""            # the key before, for CR LF
@@ -232,7 +235,7 @@ class Editor:
     def save(self):
         """'save', or None and a note when there is no own text: compose throws away a post
         with only quote lines, so stay here instead of losing what was typed on them."""
-        if any(s.strip() and not s.startswith(">") for s in self.lines):
+        if self.allow_empty or any(s.strip() and not s.startswith(">") for s in self.lines):
             n = len(self.text().encode("utf-8"))
             if self.max_bytes is None or n <= self.max_bytes:
                 return "save"
@@ -349,8 +352,14 @@ def quote(path, width):
         text = f.read().decode("utf-8", "replace")
     body = text.split("\n\n", 1)[1] if "\n\n" in text else ""
     keep = []
+    art = False
     for s in body.split("\n"):
         s = "".join(c for c in s if c >= " " and c != "\x7f")
+        if art or (s.startswith("[ANSI ") and s.endswith("]")):  # ANSI art: one line in its place
+            art = s != "[/ANSI]"
+            if s.startswith("[ANSI "):
+                keep += ["", "[ANSI art]", ""]  # a paragraph of its own
+            continue
         if s.startswith((">", "--- ", " * Origin:")) or s == "---":
             continue
         keep.append(s)
@@ -372,9 +381,16 @@ def run(args):
     ed = Editor([], rows, cols, os.environ.get("BBS_CHARSET", "utf8"), color, maxl)
     if "--max-bytes" in args:
         ed.max_bytes = int(args[args.index("--max-bytes") + 1])
+    ed.allow_empty = "--allow-empty" in args
     if qfile:
         ed.lines = quote(qfile, ed.width) + ["", ""]
         ed.y = len(ed.lines) - 1
+    elif "--text" in args:  # edit a text again: the cursor at its end
+        with open(args[args.index("--text") + 1], "rb") as f:
+            text = f.read(1 << 16).decode("utf-8", "replace")
+        text = "".join(c for c in text if (c >= " " or c == "\n") and c != "\x7f").rstrip("\n")
+        ed.lines = wrap.wrap_keep_lines(text, ed.width) or [""]
+        ed.y, ed.x = len(ed.lines) - 1, len(ed.lines[-1])
     if session(ed) != "save":
         return 1
     os.write(1, ed.text().encode("utf-8"))
@@ -506,8 +522,14 @@ def _selftest():
                 "--- NE BBS v2.09\n * Origin: NE BBS (21:3/193)\n")
     try:
         assert quote(f.name, 39) == ["> First line of a paragraph.", "", "> Second."], quote(f.name, 39)
+        with open(f.name, "w") as g:
+            g.write("Subject: x\n\nLook:\n[ANSI 2x1]\n|12▄▄\n[/ANSI]\nNice\n")
+        assert quote(f.name, 39) == ["> Look:", "", "> [ANSI art]", "", "> Nice"], quote(f.name, 39)
     finally:
         os.unlink(f.name)
+    e = Editor([], 5, 40)
+    e.allow_empty = True
+    assert e.key("\x1a") == "save" and e.text() == ""
     print("fse.py selftest ok")
 
 
@@ -516,7 +538,7 @@ def main(args):
         _selftest()
         return 0
     if not (os.isatty(0) and os.isatty(2)):
-        sys.exit("usage: fse.py [--quote FILE] [--color] [--max-lines N] [--max-bytes N] (a terminal on stdin and stderr)")
+        sys.exit("usage: fse.py [--quote FILE | --text FILE] [--allow-empty] [--color] [--max-lines N] [--max-bytes N] (a terminal on stdin and stderr)")
     return run(args)
 
 

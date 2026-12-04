@@ -5,7 +5,9 @@ callers. Each message is at most 140 characters, so make them count.
 
 - Open the Wall to read the latest messages, newest first.
 - N writes a greeting. Type one line and press Enter. An empty line
-  cancels.
+  cancels. Where ANSI art is on, N asks T) Text or A) ANSI greeting: a
+  picture of up to 6 rows in the same paint program as on the boards
+  (chapter 4), and an optional line of text above it.
 - Space shows the next page of older messages.
 - R marks the Wall read: the new-greetings count at login starts from
   then.
