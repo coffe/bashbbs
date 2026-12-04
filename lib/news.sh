@@ -59,12 +59,14 @@ news_need_python() {
 news_wrap() { wrap_text "$1"; }
 
 # Is <text> plain enough to be counted with ${#} instead of wrap.py's width table?
-# Printable ASCII and U+00C0-U+00FF (bytes C3 80-BF: the Latin letters, å ä ö) are one
-# column each, and a newline too when <nl> is "nl". The check is on bytes, so broken
+# Printable ASCII and U+00A1-U+00FF but the soft hyphen U+00AD (bytes C2 A1-BF, C3 80-BF:
+# å ä ö, ´ £ ½) are one column each, and a newline too when <nl> is "nl". Not U+00A0:
+# python's strip() takes it, bash's ${x%% *} does not. The check is on bytes, so broken
 # UTF-8 can't pass. Fails when the C.UTF-8 locale is missing. Python takes 0.25 s to
 # start on a Pi 2 and 0.7 s on a Zero W; callers that pass ask for ${#} in C.UTF-8.
 text_is_simple() { # text_is_simple <text> [nl]
     local LC_ALL=C probe=å rest=${1//$'\xc3'[$'\x80'-$'\xbf']/}
+    rest=${rest//$'\xc2'[$'\xa1'-$'\xac'$'\xae'-$'\xbf']/}
     if [[ ${2:-} == nl ]]; then
         [[ $rest != *[!$'\n'\ -~]* ]] || return 1
     else

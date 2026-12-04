@@ -1522,8 +1522,26 @@ else:
 }
 
 # Date header (UTC, written by the publisher) as local time, YYYY-MM-DD HH:MM.
-local_time() {
-    date -d "$1" '+%Y-%m-%d %H:%M' 2>/dev/null || printf '%s' "$1"
+local_time() { local t; local_time_to t "$1"; printf '%s\n' "$t"; }
+# local_time_to <var> <date>: a date as YYYY-MM-DD HH:MM in the local zone, else as it is.
+# The publisher's 2026-12-04T08:34:43Z is done in bash (a date fork was ~15 ms a greeting
+# on a Pi Zero): days since 1970 (Hinnant's days_from_civil), checked by turning it back.
+local_time_to() {
+    local -n _lt=$1
+    local y m d e back
+    if [[ $2 =~ ^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z$ ]]; then
+        y=$((10#${BASH_REMATCH[1]})) m=$((10#${BASH_REMATCH[2]})) d=$((10#${BASH_REMATCH[3]}))
+        y=$(( y - (m <= 2) ))
+        e=$(( y / 400 * 146097 + (y % 400) * 365 + (y % 400) / 4 - (y % 400) / 100
+            + (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1 - 719468 ))
+        e=$(( e * 86400 + 10#${BASH_REMATCH[4]} * 3600 + 10#${BASH_REMATCH[5]} * 60 + 10#${BASH_REMATCH[6]} ))
+        TZ=UTC0 printf -v back '%(%Y-%m-%dT%H:%M:%SZ)T' "$e"
+        if [[ $back == "$2" ]]; then
+            printf -v _lt '%(%Y-%m-%d %H:%M)T' "$e"
+            return 0
+        fi
+    fi
+    _lt=$(date -d "$2" '+%Y-%m-%d %H:%M' 2>/dev/null) || _lt=$2
 }
 
 # Show one post: title, author and date, then the body wrapped to width.
@@ -2171,7 +2189,13 @@ art_ok() { feature_on ansiart && fse_ok; }
 # wrapped, cut at the width); the text around it goes the usual way. "plain": no pipe colours.
 show_body() { # show_body <file> <width> [plain]
     local out i j colour=pipe_colours color=""
+    local -a wt_lines=()
     [[ ${3:-} == plain ]] && colour="cat"
+    if show_body_fast "$1" "$2"; then
+        (( ${#wt_lines[@]} )) || return 0
+        if [[ $colour == cat ]]; then printf '%s\n' "${wt_lines[@]}"; else printf '%s\n' "${wt_lines[@]}" | $colour; fi
+        return
+    fi
     (( COLOR )) && color=--color
     if feature_on ansiart && grep -qE "$ART_RE" "$1" &&
         out=$(sed '1,/^$/d' "$1" | art_py ansiart --show "$2" $color); then
@@ -2182,6 +2206,26 @@ show_body() { # show_body <file> <width> [plain]
         return
     fi
     sed '1,/^$/d' "$1" | safe | wrap_text --keep-lines "$2" | $colour
+}
+
+# show_body for plain text, most posts and greetings: the body read and wrapped in bash
+# into the caller's wt_lines, without the sed|safe|wrap_text pipeline (~35 ms a body on a
+# Pi Zero). Fails when the old way is needed: a NUL, art, or text that is not simple
+# (control characters, which safe would strip, or what wrap_text sends to wrap.py).
+show_body_fast() { # show_body_fast <file> <width>
+    local text body LC_ALL=C.UTF-8
+    [[ $2 =~ ^[1-9][0-9]*$ ]] && (( $2 >= 10 )) || return 1
+    IFS= read -r -d '' text < "$1" && return 1
+    [[ $text == *$'\n'* ]] || return 1
+    # sed '1,/^$/d': the headers end at the first empty line after line 1
+    body=${text#*$'\n'}
+    if [[ $body == $'\n'* ]]; then body=${body#$'\n'}
+    elif [[ $body == *$'\n\n'* ]]; then body=${body#*$'\n\n'}
+    else return 1; fi
+    [[ $body != *'[ANSI '* ]] && text_is_simple "$body" nl || return 1
+    [[ -n $body ]] || return 0
+    [[ $body == *$'\n' ]] || body+=$'\n'
+    wrap_lines_bash 1 "$2" "$body"
 }
 
 # The text in the full-screen editor (it may stay empty), then art_menu. <dir> is an
@@ -4950,13 +4994,13 @@ wall_entry() { # wall_entry <file> <width>
     local file=$1 width=$2 line key val date="" author=""
     while IFS= read -r line && [[ -n $line ]]; do
         key=${line%%:*}
-        safe_to val "${line#*: }"
         case $key in
-            Author) shown_to author "$val" ;;
-            Date) date=$val ;;
+            Author) safe_to val "${line#*: }"; shown_to author "$val" ;;
+            Date) safe_to date "${line#*: }" ;;
         esac
     done < "$file"
-    echo "$(local_time "$date")  by $author"
+    local_time_to date "$date"
+    echo "$date  by $author"
     show_body "$file" "$width" plain
 }
 
@@ -5001,7 +5045,7 @@ wall_write() {
 # Newest first, WALL_PAGE per page. Space goes to the next page, after the last one to the first.
 wall_menu() {
     local -a files=() newest=()
-    local f i page=0 pages start
+    local f i page=0 pages start width
     while true; do
         files=()
         for f in "$BBS_ROOT"/wall/*.msg; do
@@ -5019,8 +5063,9 @@ wall_menu() {
             echo
         fi
         start=$(( page * WALL_PAGE ))
+        term_width_to width
         for (( i = start; i < start + WALL_PAGE && i < ${#newest[@]}; i++ )); do
-            wall_entry "${newest[i]}" "$(term_width)"
+            wall_entry "${newest[i]}" "$width"
             echo
         done
         if (( ${#newest[@]} > 0 )); then
