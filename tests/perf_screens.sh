@@ -26,7 +26,7 @@ if [[ -n ${PERF_TRACE:-} ]]; then
 fi
 export BASHBBS_TEST=1
 source "%s/lib/menu.sh"
-board_is_private() { [[ -f $BBS_ROOT/meta/$(basename "$1").meta ]]; }
+board_private() { [[ -f $BBS_ROOT/meta/$1.meta ]]; }
 eval "$(sed -n '/^if \\[\\[ -z \\${BASHBBS_TEST/,$p' "%s/lib/menu.sh" | sed '1d;$d')"
 ''' % (HERE, HERE))
 

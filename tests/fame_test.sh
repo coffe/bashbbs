@@ -28,13 +28,13 @@ lib() { ( export BBS_ROOT="$root" BBS_LOCK_WAIT=2 BASHBBS_TEST=1
           in_group() { return 0; }
           chgrp() { return 0; }
           "$@" ) >>"$log" 2>&1; }
-# Menu functions; list_width and board_is_private are stubbed (no tty, no groups).
+# Menu functions; list_width and board_private are stubbed (no tty, no groups).
 W=80
 menu_run() { local out=$1; shift
     ( export BBS_ROOT="$root" USER=bbs-alice BASHBBS_TEST_ID=bbs-alice BASHBBS_TEST=1 TERM=dumb HOME="$home"
       source "$here/lib/menu.sh"
       list_width() { echo "$W"; }
-      board_is_private() { [[ -f $BBS_ROOT/meta/$(basename "$1").meta ]]; }
+      board_private() { [[ -f $BBS_ROOT/meta/$1.meta ]]; }
       pause() { :; }
       "$@" ) > "$out" 2>>"$log"; }
 mkpost() { # mkpost <file> <board> <subject>

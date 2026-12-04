@@ -1115,17 +1115,9 @@ board_label() {
 }
 
 # A private board is group-owned by bbsb-<name>. The official boards are not.
-board_is_private() { [[ $(stat -c %G "$1" 2>/dev/null) == bbsb-* ]]; }
-# Owner groups of all boards from one stat, into the associative array <name>:
-# board name -> group. A board missing from it falls back to board_is_private.
-board_groups() { # board_groups <array>
-    local -n _bg=$1
-    local line
-    _bg=()
-    while IFS= read -r line; do
-        _bg[${line##*/}]=${line%%/*}
-    done < <(stat -c '%G/%n' -- "$BBS_ROOT"/boards/* 2>/dev/null)
-}
+# board_private is the one rule (tests replace it: they have no bbsb-* groups).
+board_private() { [[ $2 == bbsb-* ]]; } # board_private <name> <owner group>
+board_is_private() { board_private "${1##*/}" "$(stat -c %G "$1" 2>/dev/null)"; }
 
 # One menu row: key, label in an 18-wide column, " - description", optional suffix in
 # the accent colour. Below 50 columns only the label and suffix are shown; a description
@@ -1173,41 +1165,65 @@ board_key() { # board_key <name>: prints the letter, false for a numbered board
 # the boards the user is a member of. Fido: the fsxNet echo boards (meta/<b>.fido),
 # alphabetically, none when fido is off; they are not in Public. Fills the array named by $2.
 board_order() { # board_order public|private|fido <array>
-    local kind=$1 b name d priv
+    local -a _bo_pub _bo_priv _bo_fido
     local -n _out=$2
-    local -a rest=()
-    local -A grp
-    _out=()
-    # One stat for all boards, not one per board: each fork costs on a Pi Zero.
-    [[ $kind != fido ]] && board_groups grp
-    if [[ $kind == public ]]; then
-        for name in $BOARDS_FIXED; do
-            d=$BBS_ROOT/boards/$name
-            [[ -d $d && ! -L $d && -r $d && -x $d ]] && _out+=("$name")
-        done
+    board_lists _bo_pub _bo_priv _bo_fido
+    case $1 in
+        public) _out=("${_bo_pub[@]}") ;;
+        private) _out=("${_bo_priv[@]}") ;;
+        fido) _out=("${_bo_fido[@]}") ;;
+        *) _out=() ;;
+    esac
+}
+
+# All three lists of board_order from one find: the boards this user can open (a directory,
+# not a link, readable and searchable: private boards stay hidden from non-members), their
+# owner groups and the meta/<b>.fido markers. It was a stat and ~6 tests per board, three
+# times per menu, ~0.15 s on a Pi Zero. sort orders the names as the old glob did. The find
+# output is the cache key: the lists are only rebuilt when a board or its group changed.
+BOARD_LISTS_KEY="" BOARD_LISTS_PUB=() BOARD_LISTS_PRIV=() BOARD_LISTS_FIDO=()
+board_lists() { # board_lists <public array> <private array> <fido array>
+    local -n _pub=$1 _priv=$2 _fido=$3
+    local boards=$BBS_ROOT/boards meta=$BBS_ROOT/meta data name fidoon="" i IFS
+    local -a row=() order=()
+    local -A seen=() group=() fido=()
+    local -
+    _pub=() _priv=() _fido=()
+    feature_on fido && fidoon=1
+    # Four fields a row, never empty: kind, directory, name, owner group.
+    data=$(find "$boards" "$meta" -mindepth 1 -maxdepth 1 -name '[!.]*' ! -name $'*[\t\n]*' \
+        \( -type d -readable -executable -printf 'd\t%h\t%f\t%g\n' -o -name '*.fido' -xtype f -printf 'f\t%h\t%f\t-\n' \) \
+        2>/dev/null | sort -t $'\t' -k3,3)
+    if [[ "$fidoon"$'\n'"$data" == "$BOARD_LISTS_KEY" ]]; then
+        _pub=("${BOARD_LISTS_PUB[@]}") _priv=("${BOARD_LISTS_PRIV[@]}") _fido=("${BOARD_LISTS_FIDO[@]}")
+        return 0
     fi
-    for b in "$BBS_ROOT"/boards/*/; do
-        b=${b%/}; name=${b##*/}
-        # Private boards stay hidden from users who are not members.
-        [[ -d $b && ! -L $b && -r $b && -x $b ]] || continue
-        if is_fido "$name"; then
-            [[ $kind == fido ]] && feature_on fido && rest+=("$name")
-            continue
-        fi
-        [[ $kind == fido ]] && continue
-        [[ $kind == public && " $BOARDS_FIXED news " == *" $name "* ]] && continue
-        if [[ -n ${grp[$name]+x} ]]; then
-            [[ ${grp[$name]} == bbsb-* ]] && priv=1 || priv=""
-        else
-            board_is_private "$b" && priv=1 || priv=""
-        fi
-        if [[ -n $priv ]]; then
-            [[ $kind == private ]] && rest+=("$name")
-        else
-            [[ $kind == public ]] && rest+=("$name")
+    set -f; IFS=$'\t\n'
+    # shellcheck disable=SC2206
+    row=($data)
+    IFS=$' \t\n'
+    for (( i = 0; i + 3 < ${#row[@]}; i += 4 )); do
+        name=${row[i+2]}
+        if [[ ${row[i]} == d && ${row[i+1]} == "$boards" ]]; then
+            seen[$name]=1 group[$name]=${row[i+3]} order+=("$name")
+        elif [[ ${row[i]} == f && ${row[i+1]} == "$meta" ]]; then
+            fido[${name%.fido}]=1
         fi
     done
-    _out+=("${rest[@]}")
+    for name in $BOARDS_FIXED; do
+        [[ -n ${seen[$name]-} ]] && _pub+=("$name")
+    done
+    for name in "${order[@]}"; do
+        if [[ -n ${fido[$name]-} ]]; then
+            [[ -n $fidoon ]] && _fido+=("$name")
+        elif board_private "$name" "${group[$name]}"; then
+            _priv+=("$name")
+        elif [[ " $BOARDS_FIXED news " != *" $name "* ]]; then
+            _pub+=("$name")
+        fi
+    done
+    BOARD_LISTS_KEY="$fidoon"$'\n'"$data"
+    BOARD_LISTS_PUB=("${_pub[@]}") BOARD_LISTS_PRIV=("${_priv[@]}") BOARD_LISTS_FIDO=("${_fido[@]}")
 }
 
 # Inherited unread marks. A gold * shows on a board row when the board has a thread with
@@ -1222,12 +1238,13 @@ UNREAD_STALE=1 UNREAD_PUB=0 UNREAD_PRIV=0 UNREAD_FIDO=0 UNREAD_KEY="" UNREAD_HIT
 declare -A UNREAD=()
 unread_refresh() {
     local b kind kinds="" data="" marks="" key
-    local -a list=() dirs=() hit=()
+    local -a list=() dirs=() hit=() u_pub=() u_priv=() u_fid=()
     local -A kind_of=()
     [[ $UNREAD_STALE == 1 ]] || return 0
     UNREAD=() UNREAD_PUB=0 UNREAD_PRIV=0 UNREAD_FIDO=0
+    board_lists u_pub u_priv u_fid
     for kind in public private fido; do
-        board_order "$kind" list
+        case $kind in public) list=("${u_pub[@]}") ;; private) list=("${u_priv[@]}") ;; *) list=("${u_fid[@]}") ;; esac
         for b in "${list[@]}"; do
             kind_of[$b]=$kind kinds+="$b:$kind "
             dirs+=("$BBS_ROOT/boards/$b")
