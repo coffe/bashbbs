@@ -161,6 +161,10 @@ for w in 40 60 80; do
     check "view at $w: the text with åäö is shown" grep -q 'åäö' "$o"
     check "view at $w: author and date" grep -q 'by bob' "$o"
 done
+# A greeting the publisher removed after the list was read: no crash under set -u.
+o=$scratch/wall-entry-gone.out
+menu_run "$o" eval 'set -u; wall_entry "$root/wall/gone.msg" 80; echo SURVIVED'
+check "view of a removed greeting: the menu goes on" grep -qx SURVIVED "$o"
 
 o1=$scratch/wall-menu-1.out
 printf 'q\n' | menu_run "$o1" wall_menu

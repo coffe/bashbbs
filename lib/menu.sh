@@ -2213,9 +2213,9 @@ show_body() { # show_body <file> <width> [plain]
 # Pi Zero). Fails when the old way is needed: a NUL, art, or text that is not simple
 # (control characters, which safe would strip, or what wrap_text sends to wrap.py).
 show_body_fast() { # show_body_fast <file> <width>
-    local text body LC_ALL=C.UTF-8
+    local text="" body LC_ALL=C.UTF-8
     [[ $2 =~ ^[1-9][0-9]*$ ]] && (( $2 >= 10 )) || return 1
-    IFS= read -r -d '' text < "$1" && return 1
+    { IFS= read -r -d "" text < "$1"; } 2>/dev/null && return 1
     [[ $text == *$'\n'* ]] || return 1
     # sed '1,/^$/d': the headers end at the first empty line after line 1
     body=${text#*$'\n'}
