@@ -12,7 +12,8 @@ Everything about you lives here.
               H sets your handle.
 
 Your handle is the name others see instead of your login, for example
-EALL/HT for eallht. Up to 16 characters: letters (a-ö, A-Ö), digits, space
+EALL/HT for eall. You can give one when you apply, or set it here later.
+Up to 16 characters: letters (a-ö, A-Ö), digits, space
 and ^ / . _ ! -. It cannot look like someone else's login or handle, or a
 reserved name. Type - to remove it. The change shows within a minute, and
 you can change it three times a day. Your login does not change: you still
