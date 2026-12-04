@@ -319,8 +319,8 @@ def parse(buf, i):
     if c == "O":
         if i + 2 >= len(buf):
             return None
-        return {"A": "up", "B": "down", "C": "right", "D": "left",
-                "H": "home", "F": "end"}.get(buf[i + 2], ""), 3
+        return {"A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F": "end",
+                "P": "f1", "Q": "f2", "R": "f3", "S": "f4"}.get(buf[i + 2], ""), 3
     if c != "[":
         return "esc", 1
     j = i + 2
@@ -333,7 +333,9 @@ def parse(buf, i):
     params, final = buf[i + 2:j], buf[j]
     if final == "~":
         name = {"1": "home", "7": "home", "4": "end", "8": "end", "3": "del",
-                "5": "pgup", "6": "pgdn"}.get(params.split(";")[0], "")
+                "5": "pgup", "6": "pgdn", "11": "f1", "12": "f2", "13": "f3", "14": "f4",
+                "15": "f5", "17": "f6", "18": "f7", "19": "f8", "20": "f9",
+                "21": "f10"}.get(params.split(";")[0], "")
     else:
         name = {"A": "up", "B": "down", "C": "right", "D": "left",
                 "H": "home", "F": "end"}.get(final, "")
@@ -373,6 +375,16 @@ def run(args):
     if qfile:
         ed.lines = quote(qfile, ed.width) + ["", ""]
         ed.y = len(ed.lines) - 1
+    if session(ed) != "save":
+        return 1
+    os.write(1, ed.text().encode("utf-8"))
+    return 0
+
+
+def session(ed):
+    """Runs an editor on the terminal: raw mode, keys from stdin to ed.key() (a result
+    ends it), ed.draw()'s bytes to stderr, the terminal put back at the end. Returns
+    ed.key()'s result, or "abort" when the caller hangs up. Shared with ansiedit.py."""
     import termios
     import tty
     saved = termios.tcgetattr(0)
@@ -410,10 +422,7 @@ def run(args):
             os.write(2, b"\x1b[0m\x1b[H\x1b[2J")
         except OSError:  # the caller has hung up
             pass
-    if result != "save":
-        return 1
-    os.write(1, ed.text().encode("utf-8"))
-    return 0
+    return result
 
 
 def _selftest():
@@ -478,6 +487,8 @@ def _selftest():
     assert parse("\x1b[", 0) is None and parse("\x1b[A", 0) == ("up", 3)
     assert parse("\x1b[6~", 0) == ("pgdn", 4) and parse("\x1bOH", 0) == ("home", 3)
     assert parse("\x1bx", 0) == ("esc", 1) and parse("\x1b[1;5C", 0) == ("right", 6)
+    assert parse("\x1bOP", 0) == ("f1", 3) and parse("\x1b[21~", 0) == ("f10", 5)
+    assert Editor(["a"], 5, 40).key("f1") is None
     # drawing: typing at the end of a line sends only the character
     e = Editor(["abc"], 5, 40)
     e.draw()
