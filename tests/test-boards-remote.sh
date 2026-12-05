@@ -18,7 +18,7 @@ clean_boards() {
     for b in tstpriv1 tstpriv2 tstpriv3 tstpriv1-2 general-2; do
         # The two with -2 are removed only when a test account owns them.
         [[ $b != *-2 ]] || grep -qx 'owner=test[ab]' "$META/$b.meta" 2>/dev/null || continue
-        rm -rf "$B/$b" "$META/$b.meta"
+        rm -rf "${B:?}/$b" "${META:?}/$b.meta"
         groupdel "bbsb-$b" 2>/dev/null
     done
 }

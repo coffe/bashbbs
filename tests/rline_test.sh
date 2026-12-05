@@ -16,7 +16,7 @@ check() { local d=$1; shift
     else fail=$((fail + 1)); echo "FAIL $d" | tee -a "$log"; fi; }
 eq() { [[ $1 == "$2" ]] || { printf 'got: %q\nwant: %q\n' "$1" "$2"; return 1; }; }
 
-root=$(mktemp -d "$scratch/rline.XXXXXX")
+root=$(mktemp -d "$scratch/rline.XXXXXX") || exit 1
 mkdir -p "$root/home"
 lib=$here/lib/menu.sh
 drv=$root/drive.py

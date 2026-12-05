@@ -22,8 +22,8 @@ fits() { tr -d '\r' < "$1" | awk -v w="$2" 'length($0) > w { bad = 1 } END { exi
 
 [[ $(id -u) -ne 0 ]] || { echo "Run as a normal user, not root." >&2; exit 2; }
 
-root=$(mktemp -d "$scratch/bt.XXXXXX")
-out=$(mktemp -d "$scratch/btout.XXXXXX")
+root=$(mktemp -d "$scratch/bt.XXXXXX") || exit 1
+out=$(mktemp -d "$scratch/btout.XXXXXX") || exit 1
 ESC=$'\033'
 T0=1500000000
 mkdir -p "$root"/{boards/general,boards/priv,meta,queue/incoming,home,mail,t}
@@ -240,10 +240,10 @@ check "no mail: opt-out (replymail=0)" eq "$(mails)" "$b"
 mv "$root/h/alice/.bashbbs-prefs" "$root/t/real-prefs"; ln -s "$root/t/real-prefs" "$root/h/alice/.bashbbs-prefs"
 check "symlinked prefs publishes" post general bbs-bob "$AID" "x"
 check "symlinked prefs are not followed: mail sent" eq "$(mails)" "$((b + 1))"
-b=$(mails); rm "$root/h/alice/.bashbbs-prefs"; printf 'replymail=0 \nxreplymail=0\n' > "$root/h/alice/.bashbbs-prefs"
+b=$(mails); rm "${root:?}/h/alice/.bashbbs-prefs"; printf 'replymail=0 \nxreplymail=0\n' > "${root:?}/h/alice/.bashbbs-prefs"
 check "malformed prefs line publishes" post general bbs-bob "$AID" "x"
 check "malformed prefs line is not an opt-out: mail sent" eq "$(mails)" "$((b + 1))"
-b=$(mails); rm "$root/h/alice/.bashbbs-prefs"
+b=$(mails); rm "${root:?}/h/alice/.bashbbs-prefs"
 sleep 1.1; post general bbs-alice - "andra"; D=$P; DID=$(mid "$D")
 sed -i "s/^Subject: .*/&\nDeleted: 2017-07-14T05:00:00+00:00/" "$D"
 check "no mail: reply to a deleted parent publishes" post general bbs-bob "$DID" "x"

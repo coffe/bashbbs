@@ -11,8 +11,8 @@ check() { # check <description> <command...>
     if "$@" >/dev/null 2>&1; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL $d"; fi
 }
 
-root=$(mktemp -d)
-trap 'rm -rf "$root"' EXIT
+root=$(mktemp -d) || exit 1
+trap 'rm -rf "${root:?}"' EXIT
 mk() { # mk <name> [extra profile line]
     mkdir -p "$root/users/$1"
     printf 'name=%s\nuuid=00000000-0000-4000-8000-%012d\ncreated=2026-10-30T00:00:00Z\n' "$1" "$RANDOM" > "$root/users/$1/profile"

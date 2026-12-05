@@ -4,8 +4,8 @@
 # used in lib/*.sh. Usage: tests/post_hdr_parity_test.sh
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-work=$(mktemp -d "${TMPDIR:-/tmp}/hdrparity.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+work=$(mktemp -d "${TMPDIR:-/tmp}/hdrparity.XXXXXX") || exit 1
+trap 'rm -rf "${work:?}"' EXIT
 mkdir -p "$work/root/meta" "$work/home"
 export BBS_ROOT=$work/root HOME=$work/home BASHBBS_TEST=1 BASHBBS_TEST_ID=bbs-hdrparity
 source "$here/lib/menu.sh"

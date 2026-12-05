@@ -16,7 +16,7 @@ eq() { [[ $1 == "$2" ]] || { printf 'got: %q\nwant: %q\n' "$1" "$2"; return 1; }
 has() { grep -qF -- "$1" "$2" || { echo "no \"$1\" in $2:"; cat -v "$2"; return 1; }; }
 hasnt() { ! grep -qF -- "$1" "$2" || { echo "\"$1\" in $2"; return 1; }; }
 
-root=$(mktemp -d "$scratch/ansiart.XXXXXX")
+root=$(mktemp -d "$scratch/ansiart.XXXXXX") || exit 1
 mkdir -p "$root"/{boards/general,meta,queue/incoming,state,drop/rejected,wall,lib,t,home}
 cp "$here/lib/news-categories.conf" "$root/lib/"
 art=$'[ANSI 3x2]\n|12|17AB\n|14▄|00|23C\n[/ANSI]'
@@ -98,20 +98,20 @@ pty_menu() { # pty_menu <steps...> -- <bash command>
         TERM=xterm BBS_FSE="$here/lib/fse.py" bash --norc -c "source '$here/lib/menu.sh'; $1" >>"$log" 2>&1
 }
 queued() { cat "$root"/queue/incoming/*."$1" 2>/dev/null; }
-rm -f "$root"/queue/incoming/*
+rm -f "${root:?}"/queue/incoming/*
 pty_menu --step 'Subject: =>Art post\r' --step 'alone: Save=>Hi\x1a' --step 'Cancel=>a' \
     --step '^C menu=>\x06cX\x1a' --step 'Cancel=>s' --step 'Any key=>x' -- 'compose general ""'
 check "compose: text and art queued" eq "$(queued post)" $'Board: general\nSubject: Art post\n\nHi\n\n[ANSI 1x1]\n|12X\n[/ANSI]'
-rm -f "$root"/queue/incoming/*
+rm -f "${root:?}"/queue/incoming/*
 pty_menu --step 'Subject: =>Only art\r' --step 'alone: Save=>\x1a' --step 'Cancel=>s' --step 'Cancel=>a' \
     --step '^C menu=>\x14\x34\x14\x1a' --step 'Cancel=>s' --step 'Any key=>x' -- 'compose general ""'
 check "compose: art alone, empty text first refused" eq "$(queued post)" $'Board: general\nSubject: Only art\n\n[ANSI 1x1]\n█\n[/ANSI]'
 check "compose: said there was nothing to send" has 'Nothing of your own' "$root/screen"
-rm -f "$root"/queue/incoming/*
+rm -f "${root:?}"/queue/incoming/*
 pty_menu --step 'Subject: =>Quick\r' --step 'T ANSI art=>Hi\x14' --step '^C menu=>\x06cX\x1a' \
     --step 'Cancel=>s' --step 'Any key=>x' -- 'compose general ""'
 check "compose: ^T in the text editor goes to the art" eq "$(queued post)" $'Board: general\nSubject: Quick\n\nHi\n\n[ANSI 1x1]\n|12X\n[/ANSI]'
-rm -f "$root"/queue/incoming/*
+rm -f "${root:?}"/queue/incoming/*
 pty_menu --step 'Subject: =>Nope\r' --step 'alone: Save=>x\x1a' --step 'Cancel=>q' --step 'Any key=>x' -- 'compose general ""'
 check "compose: Q sends nothing" eq "$(queued post)" ""
 # edit_post E: text and art again; the art editor gets the old block
@@ -119,10 +119,10 @@ printf 'Subject: Look\nAuthor: alice\nMsgid: %s\nDate: 2026-12-04T10:00:00Z\n\nT
 pty_menu --step 'keeps): =>\r' --step 'Cancel=>e' --step 'Cancel=>a' --step '^C menu=>\x1b[B\x1b[B\x1b[FZ\x1a' \
     --step 'Cancel=>s' --step 'Any key=>x' -- "edit_post general '$root/boards/general/p.msg'"
 check "edit_post: art edited, text kept" eq "$(queued req | sed '1,/^$/d')" $'Text\n\n[ANSI 2x3]\n|17|12AB\n|14▄|23|00C\nZ\n[/ANSI]'
-rm -f "$root"/queue/incoming/*
+rm -f "${root:?}"/queue/incoming/*
 pty_menu --step 'Back=>a' --step '^C menu=>\x06eS\x1a' --step 'None.=>Hey\r' --step 'Any key=>x' -- 'wall_write'
 check "wall_write: art greeting queued" eq "$(queued wall)" $'Hey\n[ANSI 1x1]\n|14S\n[/ANSI]'
 
 echo "ansiart_test: $pass passed, $fail failed (log $log)"
-rm -rf "$root"
+rm -rf "${root:?}"
 (( fail == 0 ))

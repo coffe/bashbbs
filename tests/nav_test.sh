@@ -9,11 +9,11 @@
 # failures and the summary)
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-scratch=${SCRATCH:-/tmp/claude-1000/-home-coffe-ai/b81958b1-d888-4669-a367-89842baf6a52/scratchpad}
+scratch=${SCRATCH:-${TMPDIR:-/tmp}}
 [[ -d $scratch ]] || scratch=${TMPDIR:-/tmp}
 log=${1:-$scratch/nav_test.log}
 [[ $(id -u) -ne 0 ]] || { echo "Run as a normal user, not root." >&2; exit 2; }
-work=$(mktemp -d "$scratch/nav.XXXXXX")
+work=$(mktemp -d "$scratch/nav.XXXXXX") || exit 1
 py=$work/nav_driver.py
 
 cat > "$py" <<'PYEOF'
@@ -1037,5 +1037,5 @@ PYEOF
 ps -Ao pid,command | grep -E '[_]test\.sh|[p]ty_drive|[v]itest' | grep -v "nav_test" >/dev/null && echo "note: another test runner may be active" >&2
 nice -n 19 python3 "$py" "$here" "$work" "$log" "${NAV_WIDTHS:-40,60,80}" "${NAV_ONLY:-}"
 rc=$?
-[[ $rc -eq 0 ]] && rm -rf "$work"
+[[ $rc -eq 0 ]] && rm -rf "${work:?}"
 exit $rc

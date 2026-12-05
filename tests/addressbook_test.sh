@@ -11,7 +11,7 @@ check() { local d=$1; shift
     if "$@" >>"$log" 2>&1; then pass=$((pass + 1)); echo "ok   $d" >>"$log"; else fail=$((fail + 1)); echo "FAIL $d" | tee -a "$log"; fi; }
 eq() { [[ $1 == "$2" ]]; }
 
-root=$(mktemp -d "$scratch/ab.XXXXXX")
+root=$(mktemp -d "$scratch/ab.XXXXXX") || exit 1
 mkdir -p "$root"/{boards/fsx_gen,boards/general,meta,queue/incoming,users/alice,home}
 : > "$root/users/alice/profile"; : > "$root/meta/fsx_gen.fido"
 B=$root/home/.addressbook
@@ -51,9 +51,9 @@ out=$(printf 'bx\n' | run pa fsx_gen "$root/boards/fsx_gen/1700000003-c.msg" 2>&
 check "full book: clear message" grep -q 'full' <<<"$out"
 check "full book: still 100" eq "$(wc -l < "$B")" 100
 
-rm -f "$B"; run book_add Jane 21:99/1 "" >>"$log" 2>&1
+rm -f "${B:?}"; run book_add Jane 21:99/1 "" >>"$log" 2>&1
 # Write: B at To picks contact 1 -> netmail to Jane
-rm -f "$root"/queue/incoming/*.net
+rm -f "${root:?}"/queue/incoming/*.net
 printf 'b\n1Hej\nText\n.\ny\n\n' | run mail_write >>"$log" 2>&1
 N=$(ls "$root"/queue/incoming/*.net 2>/dev/null | head -n 1)
 check "picker fills the address (To-Addr)" grep -qx 'To-Addr: 21:99/1' "$N"
@@ -75,7 +75,7 @@ printf 'dn' | run book_card Jane 21:99/1 c >>"$log" 2>&1
 check "D then n keeps" eq "$(grep -c '^Jane' "$B")" 1
 printf 'dy' | run book_card Jane 21:99/1 c >>"$log" 2>&1
 check "D then y deletes" eq "$(grep -c '^Jane' "$B")" 0
-rm -f "$B"
+rm -f "${B:?}"
 out=$(printf 'q' | run book_menu 2>&1)
 check "empty book explains B" grep -q 'Press B on an Echo areas post' <<<"$out"
 

@@ -9,8 +9,8 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 scratch=${SCRATCH:-${TMPDIR:-/tmp}}
 log=${1:-$scratch/wrap_parity_test.log}
 : > "$log"
-work=$(mktemp -d "$scratch/wrapparity.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+work=$(mktemp -d "$scratch/wrapparity.XXXXXX") || exit 1
+trap 'rm -rf "${work:?}"' EXIT
 mkdir -p "$work/root/meta" "$work/home"
 export BBS_ROOT=$work/root HOME=$work/home BASHBBS_TEST=1 BASHBBS_TEST_ID=bbs-wraptest
 # shellcheck source=../lib/menu.sh

@@ -16,7 +16,7 @@ check() { local d=$1; shift
 eq() { [[ $1 == "$2" ]]; }
 not() { ! "$@"; }
 
-root=$(mktemp -d "$scratch/callers.XXXXXX")
+root=$(mktemp -d "$scratch/callers.XXXXXX") || exit 1
 home=$root/home; mkdir -p "$home"
 mkdir -p "$root"/{queue/incoming,state,drop/rejected,wall,lib,boards/general,meta}
 cp "$here/lib/news-categories.conf" "$root/lib/"
@@ -90,7 +90,7 @@ check "pending event counted: caller #11" grep -qx 'You are caller #11' "$root/w
 check "caller line fits 40 columns" bash -c "grep -x 'You are caller #[0-9]*' \"$root/w2.txt\" | awk '{exit length(\$0) > 40}'"
 
 # 7. Last callers view: newest first, at most 10, 40 columns.
-rm -f "$root"/queue/incoming/*.call
+rm -f "${root:?}"/queue/incoming/*.call
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf '2026-11-01T10:%02dZ user%d\n' "$i" "$i"; done > "$root/state/callers.log"
 menu_run "$root/v.txt" bash -c 'echo | callers_view' 2>/dev/null || ( export BBS_ROOT="$root" BASHBBS_TEST=1 TERM=dumb HOME="$home" USER=bbs-alice BASHBBS_TEST_ID=bbs-alice; source "$here/lib/menu.sh"; echo | callers_view > "$root/v.txt" 2>>"$log" )
 check "view lists 10 callers" eq "$(grep -c ' user[0-9]*$' "$root/v.txt")" 10
@@ -109,7 +109,7 @@ check "view: still 10 callers" eq "$(grep -c ' user[0-9]*$' "$root/v2.txt")" 10
 printf '2026-11-01T10:01Z boss\n' > "$root/state/callers.log"
 eval "$(sed -n "${SV}p" "$0" | sed 's#\$root/v.txt#$root/v3.txt#g')"
 check "view: only sysops gives Nobody yet" grep -q 'Nobody yet' "$root/v3.txt"
-rm -f "$root/sysops"
+rm -f "${root:?}/sysops"
 
 echo "SUMMARY pass=$pass fail=$fail" | tee -a "$log"
 [[ $fail -eq 0 ]]

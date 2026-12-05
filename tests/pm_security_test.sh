@@ -5,7 +5,7 @@
 # screen shows only failures and the summary)
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-scratch=${SCRATCH:-/tmp/claude-1000/-home-coffe-ai/9506b390-481f-488f-a1f9-0e791791c883/scratchpad}
+scratch=${SCRATCH:-${TMPDIR:-/tmp}}
 log=${1:-$scratch/pm_security_test.log}
 : > "$log"
 pass=0; fail=0
@@ -20,7 +20,7 @@ check() { # check <description> <command...>
 eq() { [[ $1 == "$2" ]]; }
 not() { ! "$@"; }
 
-root=$(mktemp -d "$scratch/pm.XXXXXX")
+root=$(mktemp -d "$scratch/pm.XXXXXX") || exit 1
 mkdir -p "$root"/{users/alice,users/bob,users/carol,users/coffe,users/news,users/newsstatus,t}
 for u in alice bob carol coffe news newsstatus; do : > "$root/users/$u/profile"; done
 printf 'carol\ncoffe\n' > "$root/sysops"
@@ -43,7 +43,7 @@ run_as() {
       source "$here/lib/menu.sh"
       "$@" )
 }
-reset() { rm -rf "$root/t/delivered" "$root/home"; }
+reset() { rm -rf "${root:?}/t/delivered" "${root:?}/home"; }
 delivered() { ls "$root/t/delivered" 2>/dev/null | grep -c '^msg\.'; }
 sent() { ls "$root/home/bbs-alice/Maildir/.Sent/cur" 2>/dev/null | wc -l; }
 onemsg() { ls "$root"/t/delivered/msg.* 2>/dev/null | head -n 1; }
@@ -83,7 +83,7 @@ check "netmail: y queues one .net" eq "$(nets)" 1
 check "netmail: .net headers and body" eq "$(cat "$N" 2>/dev/null)" $'To-Name: Jane\nTo-Addr: 21:99/1\nSubject: Hej\n\nText'
 check "netmail: Sent copy to the fido address" grep -qx 'To: Jane@21:99/1' "$root"/home/bbs-alice/Maildir/.Sent/cur/*
 check "netmail: sendmail not called" eq "$(delivered)" 0
-rm -f "$root"/queue/incoming/*.net
+rm -f "${root:?}"/queue/incoming/*.net
 
 # --- 2. Subject: 60 characters, no control characters ----------------------
 s60=$(ab 60); s61=$(ab 61)
@@ -183,7 +183,7 @@ lf() { ( export BBS_ROOT="$root" BASHBBS_TEST=1 BASHBBS_TEST_ID=bbs-carol TERM=d
 subj="Åäö 漢字 $(ab 40 a) end"   # 51 characters, 53 columns
 mk_mail() { # mk_mail <subject>: one unread Inbox message for bob's account, carol
     local d="$root/home/bbs-carol/Maildir"
-    rm -rf "$d"; mkdir -p "$d"/{tmp,new,cur}
+    rm -rf "${d:?}"; mkdir -p "${d:?}"/{tmp,new,cur}
     printf 'From: bob@%s\nSubject: %s\nDate: %s\nMessage-ID: <e2e-%s@%s>\n\nHello\n' \
         "$hostn" "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$" "$hostn" > "$d/new/1.$$.$hostn"
 }

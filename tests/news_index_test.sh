@@ -4,7 +4,7 @@
 # Usage: tests/news_index_test.sh [logfile]
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-scratch=${SCRATCH:-/tmp/claude-1000/-home-coffe-ai/9270f812-a8e8-489e-98ef-c43ba3eb8e0a/scratchpad}
+scratch=${SCRATCH:-${TMPDIR:-/tmp}}
 quar=$scratch/karantan-news-tests; mkdir -p "$quar"  # no deletes: test dirs and files are moved here
 log=${1:-$scratch/news_index_test.log}
 : > "$log"
@@ -15,7 +15,7 @@ check() { local d=$1; shift
 eq() { [[ $1 == "$2" ]]; }
 
 newroot() {
-    root=$(mktemp -d "$scratch/idx.XXXXXX")
+    root=$(mktemp -d "$scratch/idx.XXXXXX") || exit 1
     mkdir -p "$root"/boards/news/{ai,security} "$root/state/tmp" "$root/lib" "$root/meta"
     cp "$here/lib/news-categories.conf" "$root/lib/"
     : > "$root/meta/news.sections"

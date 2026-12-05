@@ -12,7 +12,7 @@ log=${1:-$scratch/mail_threads_test.log}
 [[ $(id -u) -ne 0 ]] || { echo "Run as a normal user, not root." >&2; exit 2; }
 export AWK=${AWK:-mawk} HERE=$here SEEDS=${SEEDS:-40} SEED0=${SEED0:-1} MAILSCAN_AWK=${MAILSCAN_AWK:-}
 command -v "$AWK" >/dev/null || { echo "no $AWK" >&2; exit 2; }
-root=$(mktemp -d "$scratch/mthr.XXXXXX"); trap 'rm -rf "$root"' EXIT
+root=$(mktemp -d "${scratch:?}/mthr.XXXXXX") || exit 1; trap 'rm -rf "${root:?}"' EXIT
 export ROOT=$root
 python3 -I - "$here/lib" >>"$log" 2>&1 <<'PY'
 import os, random, subprocess, sys, shutil

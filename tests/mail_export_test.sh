@@ -13,8 +13,8 @@ check() { local d=$1; shift
     else fail=$((fail + 1)); echo "FAIL $d" | tee -a "$log"; fi; }
 [[ $(id -u) -ne 0 ]] || { echo "Run as a normal user, not root." >&2; exit 2; }
 
-root=$(mktemp -d "$scratch/mailexp.XXXXXX")
-trap 'exec 7>&- 2>/dev/null; kill $menu_pid 2>/dev/null; rm -rf "$root"' EXIT
+root=$(mktemp -d "$scratch/mailexp.XXXXXX") || exit 1
+trap 'exec 7>&- 2>/dev/null; kill $menu_pid 2>/dev/null; rm -rf "${root:?}"' EXIT
 mkdir -p "$root"/{state,queue/xfer,users/alice,home/Maildir/{cur,new,tmp,.Sent/cur,.Trash/cur,.Archive/cur}}
 H=$root/home/Maildir
 printf 'name=Alice\n' > "$root/users/alice/profile"

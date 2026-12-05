@@ -5,7 +5,7 @@
 # Usage: tests/upload_test.sh [logfile]
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-scratch=${SCRATCH:-/tmp/claude-1000/-home-coffe-ai/0076a324-510e-43ae-9c07-4167c790da85/scratchpad}
+scratch=${SCRATCH:-${TMPDIR:-/tmp}}
 mkdir -p "$scratch"
 log=${1:-$scratch/upload_test.log}
 : > "$log"
@@ -19,7 +19,7 @@ check() { # check <description> <command...>
 eq() { [[ $1 == "$2" ]]; }
 not_grep() { ! grep -q -- "$1" "$2"; }
 
-root=$(mktemp -d "$scratch/upload.XXXXXX")
+root=$(mktemp -d "$scratch/upload.XXXXXX") || exit 1
 mkdir -p "$root/incoming/alice" "$root/fakebin"
 # Fake scp: records its arguments and the file-size ulimit.
 cat > "$root/fakebin/scp" <<EOF
@@ -39,18 +39,18 @@ shell_run() {
         SSH_ORIGINAL_COMMAND="$1" bash "$here/bin/bbs-shell" 2>&1); rc=$?
 }
 
-rm -f "$root/scp.args"
+rm -f "${root:?}/scp.args"
 shell_run "scp -t /etc/evil"
 check "sink request accepted" eq "$rc" 0
 check "client path ignored, staging in the inbox of the account, not the login name" bash -c '[[ $1 == "-t $2/incoming/alice/.staging-"* ]]' _ "$(cat "$root/scp.args")" "$root"
 check "staging directory gone after a finished transfer" eq "$(ls -A "$root/incoming/alice" | wc -l)" 0
 check "ulimit -f one block above 10 MB" eq "$(cat "$root/scp.ulimit")" 10241
-rm -f "$root/scp.args"
+rm -f "${root:?}/scp.args"
 shell_run "scp -p -v -t -- ../../x"
 check "-p -v -t -- accepted" bash -c '[[ $1 == "-t $2/incoming/alice/.staging-"* ]]' _ "$(cat "$root/scp.args")" "$root"
 
 for c in "scp -r -t /x" "scp -t -r ." "ls -l" "scp" "cat /etc/passwd; scp -t ." "sh -c id"; do
-    rm -f "$root/scp.args"
+    rm -f "${root:?}/scp.args"
     shell_run "$c"
     check "rejected: $c" bash -c '[[ $1 -ne 0 && ! -e $2 && $3 == *"scp -O"* ]]' _ "$rc" "$root/scp.args" "$out"
 done
@@ -110,7 +110,7 @@ check "three published" eq "$(ls "$root"/published/*.meta | wc -l)" 3
 rej=$(ls "$root/incoming/rejected" | wc -l)
 echo 1 > "$root/scp.rc"
 shell_run "scp -t ."
-rm -f "$root/scp.rc"
+rm -f "${root:?}/scp.rc"
 stage=$(find "$inbox" -mindepth 1 -maxdepth 1 -name '.staging-*')
 check "cut-off transfer: exit code passed on" eq "$rc" 1
 check "cut-off transfer: user is told" bash -c '[[ $1 == *"Nothing was saved"* ]]' _ "$out"
@@ -134,7 +134,7 @@ check "abandoned staging: not published" eq "$(ls "$root"/published/*.meta | wc 
 # Over the file size limit: the kernel kills scp, and bash reports it unless told not to.
 touch "$root/scp.xfsz"
 shell_run "scp -t ."
-rm -f "$root/scp.xfsz"
+rm -f "${root:?}/scp.xfsz"
 check "over-size transfer: exit code passed on" eq "$rc" 153
 check "over-size transfer: user is told the limit" bash -c '[[ $1 == *"Files can be up to 10 MB"* ]]' _ "$out"
 check "over-size transfer: no script path in the message" bash -c '[[ $1 != *bbs-shell* && $1 != *"size limit exceeded"* ]]' _ "$out"
@@ -302,7 +302,7 @@ check "desc: odd name dropped" test ! -e "$root/queue/filedesc/..evil.desc"
 check "desc: missing file dropped" test ! -e "$root/queue/filedesc/1500000901-00000000.desc"
 check "desc: a file being written is left alone" test -e "$root/queue/filedesc/.tmp.fresh"
 check "desc: a file left behind goes" test ! -e "$root/queue/filedesc/.tmp.stale"
-rm -f "$root/queue/filedesc/.tmp.fresh"
+rm -f "${root:?}/queue/filedesc/.tmp.fresh"
 printf '\033[31mColour\033[0m \xe2\x80\xaeflipped\xc2\x85\n' > "$req"
 up BBS_UPLOAD_TEST_OWNER=bbs-alice
 check "desc: ANSI and hidden characters cleaned" grep -qx 'desc=Colour flipped' "$dm"
@@ -362,7 +362,7 @@ printf 'mallory\n' > "$root/sysops"
 printf 'demos\n' > "$areq"
 up BBS_UPLOAD_TEST_OWNER=bbs-mallory
 check "move: a sysop may" eq "$(area_of "$am")" demos
-rm -f "$root/sysops"
+rm -f "${root:?}/sysops"
 printf 'nosuch' > "$areq"
 up BBS_UPLOAD_TEST_OWNER=bbs-alice
 check "move: unknown area, stays" eq "$(area_of "$am")" demos
@@ -386,7 +386,7 @@ printf 'bad' > "$root/queue/filearea/..evil.area"
 up BBS_UPLOAD_TEST_OWNER=bbs-alice
 check "move: a file being written is left alone" test -e "$root/queue/filearea/.tmp.fresh"
 check "move: odd name dropped" test ! -e "$root/queue/filearea/..evil.area"
-rm -f "$root/queue/filearea/.tmp.fresh"
+rm -f "${root:?}/queue/filearea/.tmp.fresh"
 # Taking an area away changes no file, and it can come back.
 printf 'misc|Misc|Default\ndemos|Demos|Demo text\n' > "$root/etc/file-areas"
 before=$(cat "$am")

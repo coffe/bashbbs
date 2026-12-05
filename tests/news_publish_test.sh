@@ -5,7 +5,7 @@
 # screen shows only failures and the summary)
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-scratch=${SCRATCH:-/tmp/claude-1000/-home-coffe-ai/9270f812-a8e8-489e-98ef-c43ba3eb8e0a/scratchpad}
+scratch=${SCRATCH:-${TMPDIR:-/tmp}}
 quar=$scratch/karantan-news-tests; mkdir -p "$quar"  # no deletes: test dirs and files are moved here
 log=${1:-$scratch/news_publish_test.log}
 : > "$log"
@@ -19,7 +19,7 @@ check() { # check <description> <command...>   (command is run as argument list)
 }
 
 newroot() { # newroot [nomarker]
-    root=$(mktemp -d "$scratch/pub.XXXXXX")
+    root=$(mktemp -d "$scratch/pub.XXXXXX") || exit 1
     mkdir -p "$root"/{boards/news,boards/general,meta,queue/incoming,state/tmp,lib,drop}
     cp "$here/lib/news-categories.conf" "$root/lib/"
     : > "$root/meta/news.readonly"

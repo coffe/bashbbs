@@ -18,7 +18,7 @@ eq() { [[ $1 == "$2" ]]; }
 
 [[ $(id -u) -ne 0 ]] || { echo "Run as a normal user, not root." >&2; exit 2; }
 
-root=$(mktemp -d "$scratch/callstats.XXXXXX")
+root=$(mktemp -d "$scratch/callstats.XXXXXX") || exit 1
 mkdir -p "$root"/{state,queue/xfer,users/sys0p,users/alice,users/carolina,users/ghost,home,bin}
 printf 'sys0p\n' > "$root/sysops"
 for u in sys0p alice carolina ghost; do printf 'name=%s\n' "$u" > "$root/users/$u/profile"; done
@@ -100,7 +100,7 @@ check "export: link still works after leaving (ticket + snapshot kept)" \
 check "export: a sleeper removes them once the link has run out" \
     bash -c 'pgrep -f "sleep.*$1/queue/xfer/$2" > /dev/null' _ "$root" "$tok"
 pkill -f "sleep.*$root/queue/xfer/" 2>/dev/null
-rm -f "$root/queue/xfer/$tok" "$root/queue/xfer/$tok.snap"
+rm -f "${root:?}/queue/xfer/$tok" "${root:?}/queue/xfer/$tok.snap"
 # Make a live pair by hand for the cgi tests.
 T=AAAAAAAAAAAAAAAAAAAAA1
 mk() { printf 'dir=down\nexport=callers\n' > "$root/queue/xfer/$1"; cp "$root/state/callers.log" "$root/queue/xfer/$1.snap"; }
@@ -116,7 +116,7 @@ check "cgi: text/plain attachment" grep -qa 'Content-Type: text/plain' "$root/.o
 check "cgi: file name callers-DATE.log" grep -qaE 'filename="callers-[0-9]{8}\.log"' "$root/.out"
 check "cgi: body is the snapshot" grep -qa '2026-11-03T12:00Z bbbob' "$root/.out"
 check "cgi: sent marker left" test -e "$root/queue/xfer/$T.sent"
-rm -f "$root/queue/xfer/$T.sent"
+rm -f "${root:?}/queue/xfer/$T.sent"
 cgi $T bbs-alice
 check "cgi: non-sysop ticket refused" eq "$(status)" 404
 check "cgi: nothing of the log leaked to non-sysop" bash -c '! grep -qa bbbob "$1"' _ "$root/.out"
@@ -125,23 +125,23 @@ check "cgi: owner only prefix of a sysop refused" eq "$(status)" 404
 sleep 2
 XFER_TTL_DOWN=1 cgi $T
 check "cgi: expired ticket refused" eq "$(status)" 410
-rm -f "$root/queue/xfer/$T"*
+rm -f "${root:?}/queue/xfer/$T"*
 mk $T
-rm -f "$root/queue/xfer/$T.snap"; ln -s "$root/sysops" "$root/queue/xfer/$T.snap"
+rm -f "${root:?}/queue/xfer/$T.snap"; ln -s "${root:?}/sysops" "${root:?}/queue/xfer/$T.snap"
 cgi $T
 check "cgi: symlink snapshot refused" eq "$(status)" 404
-rm -f "$root/queue/xfer/$T.snap"
+rm -f "${root:?}/queue/xfer/$T.snap"
 cgi $T
 check "cgi: missing snapshot refused" eq "$(status)" 404
-rm -f "$root/queue/xfer/$T"*
+rm -f "${root:?}/queue/xfer/$T"*
 printf 'dir=down\nexport=callers\nid=1500000001-aaaaaaaa\n' > "$root/queue/xfer/$T"; cp "$root/state/callers.log" "$root/queue/xfer/$T.snap"
 cgi $T
 check "cgi: export plus id lines refused" eq "$(status)" 404
-rm -f "$root/queue/xfer/$T"*
+rm -f "${root:?}/queue/xfer/$T"*
 printf 'dir=up\nexport=callers\n' > "$root/queue/xfer/$T"; cp "$root/state/callers.log" "$root/queue/xfer/$T.snap"
 cgi $T
 check "cgi: upload ticket with export refused" eq "$(status)" 404
-rm -f "$root/queue/xfer/$T"*
+rm -f "${root:?}/queue/xfer/$T"*
 mk $T
 cgi "$T/../../sysops"
 check "cgi: path trick in token refused" eq "$(status)" 404
@@ -158,8 +158,8 @@ cgi $T bbs-alice
 check "cgi: ans ticket served to its owner" eq "$(status)" 200
 check "cgi: file name art-DATE.ans" grep -qaE 'filename="art-[0-9]{8}\.ans"' "$root/.out"
 check "cgi: ans body" grep -qa 'SAUCE00' "$root/.out"
-rm -f "$root/queue/xfer/$T"*
+rm -f "${root:?}/queue/xfer/$T"*
 
-rm -rf "$root"
+rm -rf "${root:?}"
 echo "callers_stats_test: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

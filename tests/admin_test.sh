@@ -6,7 +6,7 @@
 # shows only failures and the summary)
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-scratch=${SCRATCH:-$(mktemp -d)}
+scratch=${SCRATCH:-$(mktemp -d)}; [[ -n $scratch ]] || exit 1
 log=${1:-$scratch/admin_test.log}
 : > "$log"
 pass=0; fail=0
@@ -21,7 +21,7 @@ rc_is() { [[ $1 == "$2" ]]; }
 
 [[ $(id -u) -ne 0 ]] || { echo "Run as a normal user, not root." >&2; exit 2; }
 
-root=$(mktemp -d "$scratch/adm.XXXXXX")
+root=$(mktemp -d "$scratch/adm.XXXXXX") || exit 1
 sbin=$root/stubs
 calls=$root/calls.log
 mkdir -p "$sbin" "$root"/{boards/general,queue/incoming,state,keys,home/bbs-bob}

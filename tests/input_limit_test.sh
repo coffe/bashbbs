@@ -12,8 +12,8 @@ check() { # check <description> <command...>
     if "$@" >/dev/null 2>&1; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL $d"; fi
 }
 
-lib=$(mktemp)
-trap 'rm -f "$lib"' EXIT
+lib=$(mktemp) || exit 1
+trap 'rm -f "${lib:?}"' EXIT
 { echo 'safe() { LC_ALL=C.UTF-8 sed "s/[[:cntrl:]]//g"; }'
   sed -n '/^# ---- Input lines/,/^# One key, no draining/p' "$here/lib/menu.sh" | sed '$d'
   sed -n '/^read_body() {/,/^}/p' "$here/lib/menu.sh"

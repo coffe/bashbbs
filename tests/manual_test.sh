@@ -12,8 +12,8 @@ pass=0; fail=0
 check() { local d=$1; shift
     if "$@" >>"$log" 2>&1; then pass=$((pass + 1)); echo "ok   $d" >>"$log"; else fail=$((fail + 1)); echo "FAIL $d" | tee -a "$log"; fi; }
 [[ $(id -u) -ne 0 ]] || { echo "Run as a normal user, not root." >&2; exit 2; }
-root=${BBS_ROOT_FOR_TEST:-$(mktemp -d "$scratch/mn.XXXXXX")}
-home=$(mktemp -d "$scratch/mnh.XXXXXX"); out=$(mktemp -d "$scratch/mno.XXXXXX")
+root=${BBS_ROOT_FOR_TEST:-$(mktemp -d "$scratch/mn.XXXXXX")}; [[ -n $root ]] || exit 1
+home=$(mktemp -d "$scratch/mnh.XXXXXX") || exit 1; out=$(mktemp -d "$scratch/mno.XXXXXX") || exit 1
 if [[ -z ${BBS_ROOT_FOR_TEST:-} ]]; then mkdir -p "$root"/etc "$root"/{boards,meta,queue/incoming}; cp -r "$here/etc/manual" "$root/etc/manual"; fi
 menu=${MENU_SH:-$here/lib/menu.sh}
 

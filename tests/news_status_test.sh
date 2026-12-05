@@ -4,7 +4,7 @@
 # Usage: tests/news_status_test.sh [logfile]
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-scratch=${SCRATCH:-/tmp/claude-1000/-home-coffe-ai/9270f812-a8e8-489e-98ef-c43ba3eb8e0a/scratchpad}
+scratch=${SCRATCH:-${TMPDIR:-/tmp}}
 quar=$scratch/karantan-news-tests; mkdir -p "$quar"  # no deletes: test dirs and files are moved here
 log=${1:-$scratch/news_status_test.log}
 : > "$log"
@@ -14,7 +14,7 @@ check() { local d=$1; shift
     else fail=$((fail + 1)); echo "FAIL $d" | tee -a "$log"; fi; }
 eq() { [[ $1 == "$2" ]]; }
 
-root=$(mktemp -d "$scratch/st.XXXXXX")
+root=$(mktemp -d "$scratch/st.XXXXXX") || exit 1
 mkdir -p "$root/state"
 sha() { printf %s "$1" | sha256sum | cut -c1-64; }
 ip=$(sha pub); ir=$(sha rej); iu=$(sha unk); id=$(sha dup)

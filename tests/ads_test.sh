@@ -14,7 +14,7 @@ check() { local d=$1; shift
     else fail=$((fail + 1)); echo "FAIL $d" | tee -a "$log"; fi; }
 eq() { [[ $1 == "$2" ]]; }
 
-root=$(mktemp -d "$scratch/ads.XXXXXX")
+root=$(mktemp -d "$scratch/ads.XXXXXX") || exit 1
 home=$root/home; mkdir -p "$home" "$root/etc/ads"
 lib=$here/lib/menu.sh
 ads=$root/etc/ads

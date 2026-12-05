@@ -14,12 +14,12 @@
 # only failures and the summary). The run directory is left in place.
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-scratch=${SCRATCH:-/tmp/claude-1000/-home-coffe-ai/b81958b1-d888-4669-a367-89842baf6a52/scratchpad}
+scratch=${SCRATCH:-${TMPDIR:-/tmp}}
 [[ -d $scratch ]] || scratch=${TMPDIR:-/tmp}
 log=${1:-$scratch/keys_test.log}
 : > "$log"
 pass=0; fail=0
-top=$(mktemp -d "$scratch/keys.XXXXXX")
+top=$(mktemp -d "$scratch/keys.XXXXXX") || exit 1
 APPLY=$here/sbin/bbs-keys-apply
 CLI=$here/sbin/bbs-keys
 KEYCHECK=$here/sbin/bbs-keycheck
@@ -76,7 +76,7 @@ ALLNAMES="a1 a2 a3 a4 a5 a6 a7 a8 a9 b1 b2 b3 b4 c1 c2 r2048 r1536a r1536b r1536
 # ---------------------------------------------------------------- tree helpers
 roots=()
 newroot() {
-    root=$(mktemp -d "$top/root.XXXXXX"); roots+=("$root")
+    root=$(mktemp -d "$top/root.XXXXXX") || exit 1; roots+=("$root")
     mkdir -p "$root"/{keys,users/alice,users/bob,queue/keys,state,drop,etc,t}
     chmod 1733 "$root/queue/keys"
     kl a1 > "$root/keys/bbs-alice"; kl b1 > "$root/keys/bbs-bob"
@@ -325,7 +325,7 @@ EOF
 chmod +x "$top/swap/sbin/"*
 swap_run() { # swap_run <action> ; the request file is \$SWAP_FILE
     ( export SWAP_ACTION=$1 SWAP_DONE=$root/t/swapdone SWAP_FILE=$root/queue/keys/$LASTID.keys SWAP_ROOT=$root KEYSRC=$K
-      rm -f "$SWAP_DONE" 2>/dev/null; rm -f "$root/t/swapdone"
+      rm -f "${SWAP_DONE:?}" 2>/dev/null; rm -f "${root:?}/t/swapdone"
       APPLY_BIN=$top/swap/sbin/bbs-keys-apply apply alice )
 }
 newroot; SUM_B=$(sumk bob)
@@ -336,7 +336,7 @@ check "in-place edit during processing: edited content is not applied" eq "$(kf 
 check "in-place edit: result row names the original label" has "$(res_last alice)" 'Orig'
 newroot; SUM_B=$(sumk bob)
 addreq_l a2 Orig
-swap_run 'rm -f "$SWAP_FILE"; printf "Action: add\nLabel: Swapped\nKey: %s\n" "$(cut -d" " -f1,2 "$KEYSRC/a3.pub")" > "$SWAP_FILE"'
+swap_run 'rm -f "${SWAP_FILE:?}"; printf "Action: add\nLabel: Swapped\nKey: %s\n" "$(cut -d" " -f1,2 "${KEYSRC:?}/a3.pub")" > "${SWAP_FILE:?}"'
 check "replaced file during processing: original applied" eq "$(kf alice | grep -cF "$(kbody a2)")" 1
 check "replaced file during processing: new file not applied in this run" eq "$(kf alice | grep -cF "$(kbody a3)")" 0
 check "replaced file during processing: the new file is not deleted" test -e "$root/queue/keys/$LASTID.keys"
@@ -344,7 +344,7 @@ apply alice
 check "replaced file is handled normally by the next run" eq "$(kf alice | grep -cF "$(kbody a3)")" 1
 newroot; SUM_B=$(sumk bob)
 addreq_l a2 Orig
-swap_run 'rm -f "$SWAP_FILE"; ln -s "$SWAP_ROOT/keys/bbs-bob" "$SWAP_FILE"'
+swap_run 'rm -f "${SWAP_FILE:?}"; ln -s "${SWAP_ROOT:?}/keys/bbs-bob" "${SWAP_FILE:?}"'
 check "file swapped for a symlink: bob's key file intact" eq "$(sumk bob)" "$SUM_B"
 check "file swapped for a symlink: the link itself is not followed/deleted by the handler" test -L "$root/queue/keys/$LASTID.keys"
 apply alice

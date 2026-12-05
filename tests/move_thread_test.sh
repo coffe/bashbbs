@@ -12,7 +12,7 @@ check() { local d=$1; shift
     else fail=$((fail + 1)); echo "FAIL $d" | tee -a "$log"; fi; }
 eq() { [[ $1 == "$2" ]]; }
 not() { ! "$@"; }
-root=$(mktemp -d "$scratch/mvt.XXXXXX")
+root=$(mktemp -d "$scratch/mvt.XXXXXX") || exit 1
 mkdir -p "$root"/{state,meta,home/alice,home/bob} "$root"/boards/{general,airwaves,fsx_gen,news}
 : > "$root/meta/fsx_gen.fido"; : > "$root/meta/news.readonly"
 G=$root/boards/general A=$root/boards/airwaves

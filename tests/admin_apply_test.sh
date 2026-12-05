@@ -8,7 +8,7 @@
 # shows only failures and the summary)
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-scratch=${SCRATCH:-$(mktemp -d)}
+scratch=${SCRATCH:-$(mktemp -d)}; [[ -n $scratch ]] || exit 1
 log=${1:-$scratch/admin_apply_test.log}
 : > "$log"
 pass=0; fail=0
@@ -21,7 +21,7 @@ eq() { [[ $1 == "$2" ]]; }
 
 [[ $(id -u) -ne 0 ]] || { echo "Run as a normal user, not root." >&2; exit 2; }
 
-root=$(mktemp -d "$scratch/aap.XXXXXX")
+root=$(mktemp -d "$scratch/aap.XXXXXX") || exit 1
 sbin=$root/stubs
 calls=$root/calls.log
 mkdir -p "$sbin" "$root"/{queue/admin,state,keys,home/bbs-bob,drop}
@@ -198,7 +198,7 @@ check "apps list: five columns on every line" eq "$(awk -F'\t' 'NF != 5' "$lst/c
 check "apps list: owned by the sysop (chown)" has "$calls" "chown"
 check "apps list: mode 0400" eq "$(stat -c %a "$lst/coffe")" 400
 printf 'x\n' > "$lst/oldsysop"
-rm -f "$root/applications/incoming"/*.app
+rm -f "${root:?}/applications/incoming"/*.app
 apply
 check "apps list: empty when none wait" eq "$(wc -l < "$lst/coffe")" 0
 check "apps list: a former sysop's list is removed" test ! -e "$lst/oldsysop"

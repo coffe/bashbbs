@@ -14,7 +14,7 @@ check() { local d=$1; shift
 has() { grep -qF -- "$2" <<< "$1"; }
 not() { ! "$@"; }
 
-root=$(mktemp -d "$scratch/features.XXXXXX")
+root=$(mktemp -d "$scratch/features.XXXXXX") || exit 1
 mkdir -p "$root/home"
 on() { ( export BBS_ROOT="$root"; source "$here/lib/features.sh"; features_load; feature_on "$1" ); }
 item() { ( export BBS_ROOT="$root"; menu_item() { printf '%s) %s\n' "$1" "$2"; }
@@ -55,6 +55,6 @@ check "nav_key: W does nothing when Wall is off" not menu nav_key W
 sed -i 's/^showoff=off/showoff=on/' "$root/features"
 check "main menu: showoff=on shows Wall (off)" has "$(printf 'q' | menu main_menu)" "2) Wall (off)"
 
-rm -rf "$root"
+rm -rf "${root:?}"
 echo "features_test: $pass passed, $fail failed"
 [[ $fail -eq 0 ]]

@@ -17,7 +17,7 @@ check() { local d=$1; shift
 eq() { [[ $1 == "$2" ]]; }
 has() { grep -q -- "$2" "$1"; }
 
-root=$(mktemp -d "$scratch/color.XXXXXX")
+root=$(mktemp -d "$scratch/color.XXXXXX") || exit 1
 home=$root/home; mkdir -p "$home" "$root/etc/intro" "$root/etc/ads"
 lib=$here/lib/menu.sh
 ESC=$'\033'

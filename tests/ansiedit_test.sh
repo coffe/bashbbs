@@ -14,7 +14,7 @@ check() { local d=$1; shift
     else fail=$((fail + 1)); echo "FAIL $d" | tee -a "$log"; fi; }
 eq() { [[ $1 == "$2" ]] || { printf 'got: %q\nwant: %q\n' "$1" "$2"; return 1; }; }
 
-root=$(mktemp -d "$scratch/ansiedit.XXXXXX")
+root=$(mktemp -d "$scratch/ansiedit.XXXXXX") || exit 1
 ed=$here/lib/ansiedit.py
 drive() { python3 "$here/tests/pty_drive.py" --cols 80 --rows 24 --timeout 20 --out "$root/screen" "$@"; }
 # run OUT [args]: the editor, its block and exit status into OUT
@@ -50,5 +50,5 @@ drive --step '^C menu=>A\xdb\x1a' -- env BBS_CHARSET=cp437 python3 -I -S "$here/
 check "through the CP437 proxy" eq "$(cat "$root/out5")" $'[ANSI 2x1]\nA█\n[/ANSI]\nrc=0'
 
 echo "ansiedit_test: $pass passed, $fail failed (log $log)"
-rm -rf "$root"
+rm -rf "${root:?}"
 (( fail == 0 ))

@@ -7,7 +7,7 @@
 # screen shows only failures and the summary)
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-scratch=${SCRATCH:-/tmp/claude-1000/-home-coffe-ai/d1734d7a-ba5d-4ad7-aeee-cb0f3089f2e5/scratchpad}
+scratch=${SCRATCH:-${TMPDIR:-/tmp}}
 log=${1:-$scratch/boards_edit_test.log}
 : > "$log"
 pass=0; fail=0
@@ -20,7 +20,7 @@ check() { # check <description> <command...>
 eq() { [[ $1 == "$2" ]]; }
 
 newroot() {
-    root=$(mktemp -d "$scratch/bed.XXXXXX")
+    root=$(mktemp -d "$scratch/bed.XXXXXX") || exit 1
     mkdir -p "$root"/{boards/general,boards/news,boards/priv,meta,queue/incoming,state,drop/rejected,lib,t}
     cp "$here/lib/news-categories.conf" "$root/lib/"
     : > "$root/meta/news.readonly"
@@ -411,7 +411,7 @@ check "mail: unknown recipient: nothing delivered" eq "$(count_msgs)" 1
 
 touch "$root/t/fail"
 printf 'bob\nMisslyckas\nHej\n.\ny\n\n' | menuf alice mail_write
-rm -f "$root/t/fail"
+rm -f "${root:?}/t/fail"
 check "mail: sendmail failure: no sent copy" eq "$(count_in "$root/home/bbs-alice/Maildir/.Sent/cur")" 1
 check "mail: sendmail failure: message says so" grep -q 'Could not queue the message' "$log"
 

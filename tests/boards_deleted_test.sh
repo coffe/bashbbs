@@ -8,7 +8,7 @@
 # shows only failures and the summary)
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-scratch=${SCRATCH:-/tmp/claude-1000/-home-coffe-ai/b81958b1-d888-4669-a367-89842baf6a52/scratchpad}
+scratch=${SCRATCH:-${TMPDIR:-/tmp}}
 [[ -d $scratch ]] || scratch=${TMPDIR:-/tmp}
 log=${1:-$scratch/boards_deleted_test.log}
 : > "$log"
@@ -22,8 +22,8 @@ fits() { tr -d '\r' < "$1" | awk -v w="$2" 'length($0) > w { bad = 1 } END { exi
 
 [[ $(id -u) -ne 0 ]] || { echo "Run as a normal user, not root." >&2; exit 2; }
 
-root=$(mktemp -d "$scratch/bd.XXXXXX")
-out=$(mktemp -d "$scratch/bdout.XXXXXX")   # pty output stays outside the snapshot
+root=$(mktemp -d "$scratch/bd.XXXXXX") || exit 1
+out=$(mktemp -d "$scratch/bdout.XXXXXX") || exit 1   # pty output stays outside the snapshot
 T0=1500000000
 mkdir -p "$root"/{boards/general,boards/chat,boards/news,wall,state/admin-backup}
 

@@ -15,7 +15,7 @@ check() { local d=$1; shift
     else fail=$((fail + 1)); echo "FAIL $d" | tee -a "$log"; fi; }
 eq() { [[ $1 == "$2" ]] || { printf 'got: %q\nwant: %q\n' "$1" "$2"; return 1; }; }
 
-root=$(mktemp -d "$scratch/news_read.XXXXXX")
+root=$(mktemp -d "$scratch/news_read.XXXXXX") || exit 1
 mkdir -p "$root"/{boards/news/ai,boards/news/security,boards/sharednews,boards/fsx_gen,boards/ro,meta,state,lib,home,queue/incoming,users/alice}
 touch "$root/users/alice/profile" "$root/meta/fsx_gen.fido" "$root/meta/ro.readonly"
 cp "$here/lib/news-categories.conf" "$root/lib/"
@@ -54,7 +54,7 @@ bbs eval 'news_load_index; news_read_state'
 check "pruned to indexed ids" eq "$(cat "$root/home/.bashbbs-news-read")" "$(hexid 1)"
 
 # ---- pty: columns, (new) once, R per section and for all ----
-rm -f "$root/home/.bashbbs-seen" "$root/home/.bashbbs-news-read"
+rm -f "${root:?}/home/.bashbbs-seen" "${root:?}/home/.bashbbs-news-read"
 python3 "$here/tests/pty_drive.py" --cols 80 --rows 24 --timeout 20 --out "$root/screen" \
     --step 'Total=>1' --step '2 new=>\r' --step 'Article 1 of 3=>q' --step '1 new=>\r' --step 'Article 1 of 3=>q' \
     --step '1 new=>r' --step 'read? [y/N]=>y' --step 'NEWS / ai=>q' --step 'Total=>r' --step 'read? [y/N]=>y' \
@@ -84,7 +84,7 @@ for b in news fsx_gen ro nosuch 'x;y'; do
 done
 
 # ---- pty: R hint in the list, B to sharednews, M to the To prompt, R in the reader ----
-rm -f "$root/home/.bashbbs-seen" "$root/home/.bashbbs-news-read" "$root"/queue/incoming/*
+rm -f "${root:?}/home/.bashbbs-seen" "${root:?}/home/.bashbbs-news-read" "${root:?}"/queue/incoming/*
 python3 "$here/tests/pty_drive.py" --cols 80 --rows 24 --timeout 20 --out "$root/screen2" \
     --step 'Total=>1' --step 'Enter] Open=>' --step '[R] All read=>\r' --step '[B] To board=>b' --step 'sharednews]=>\r' \
     --step 'Enter keeps=>\r' --step 'alone: Save=>My take.\x1a' --step 'Cancel=>s' --step 'Any key=>x' --step '[M] Mail=>m' \
@@ -98,5 +98,5 @@ check "pty share: body has link, article and comment" eval 'grep -qx "https://ex
 check "pty: R in the reader marks ai read, security stays" eq "$(count)" 2
 
 echo "news_read_test: $pass passed, $fail failed (log $log)"
-[[ -n ${KEEP:-} ]] || rm -rf "$root"
+[[ -n ${KEEP:-} ]] || rm -rf "${root:?}"
 (( fail == 0 ))

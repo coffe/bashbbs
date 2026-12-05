@@ -13,8 +13,8 @@ check() { # check <description> <command...>
 }
 source "$here/lib/install-helpers.sh"
 
-root=$(mktemp -d)
-trap 'rm -rf "$root"' EXIT
+root=$(mktemp -d) || exit 1
+trap 'rm -rf "${root:?}"' EXIT
 repo="$root/repo.conf"
 echo "repo version" > "$repo"
 

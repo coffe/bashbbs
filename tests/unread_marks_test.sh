@@ -19,7 +19,7 @@ has() { grep -qF -- "$2" <<< "$1"; }
 
 [[ $(id -u) -ne 0 ]] || { echo "Run as a normal user, not root." >&2; exit 2; }
 
-root=$(mktemp -d "$scratch/um.XXXXXX")
+root=$(mktemp -d "$scratch/um.XXXXXX") || exit 1
 T0=1500000000
 SEEN=$((T0 + 100))   # login epoch: posts newer than this are new
 mkdir -p "$root"/{boards/general,boards/sharednews,boards/whatsup,boards/priv,meta,home}

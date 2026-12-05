@@ -3,7 +3,7 @@
 # Usage: tests/alias_test.sh [logfile]   (screen shows only failures and the summary)
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-scratch=${SCRATCH:-$(mktemp -d)}
+scratch=${SCRATCH:-$(mktemp -d)}; [[ -n $scratch ]] || exit 1
 log=${1:-$scratch/alias_test.log}
 : > "$log"
 pass=0; fail=0
@@ -16,7 +16,7 @@ rc_is() { [[ $1 == "$2" ]]; }
 eq_link() { [[ -L $1 && $(readlink "$1") == "$2" ]]; }
 [[ $(id -u) -ne 0 ]] || { echo "Run as a normal user, not root." >&2; exit 2; }
 
-root=$(mktemp -d "$scratch/alias.XXXXXX")
+root=$(mktemp -d "$scratch/alias.XXXXXX") || exit 1
 calls=$root/calls.log; : > "$calls"
 printf '# comment\nnews\ncoffe  # admin\nroot\n' > "$root/reserved"
 # Fake passwd/group database; useradd stub appends to it like the real one.

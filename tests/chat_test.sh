@@ -10,7 +10,7 @@
 # only failures and the summary)
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-scratch=${SCRATCH:-/tmp/claude-1000/-home-coffe-ai-coding-bashbbs/15374c20-cb5c-4205-9db5-ac1a2889166c/scratchpad}
+scratch=${SCRATCH:-${TMPDIR:-/tmp}}
 log=${1:-$scratch/chat_test.log}
 : > "$log"
 pass=0; fail=0
@@ -23,7 +23,7 @@ check() { # check <description> <command...>
 eq() { [[ $1 == "$2" ]]; }
 
 newroot() {
-    root=$(mktemp -d "$scratch/chat.XXXXXX")
+    root=$(mktemp -d "$scratch/chat.XXXXXX") || exit 1
     mkdir -p "$root"/{state/chat,meta,t}
     cd_=$root/state/chat
 }

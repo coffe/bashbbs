@@ -5,7 +5,7 @@
 # Usage: tests/history_expire_test.sh [logfile]
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-scratch=${SCRATCH:-/tmp/claude-1000/-home-coffe-ai/d1734d7a-ba5d-4ad7-aeee-cb0f3089f2e5/scratchpad}
+scratch=${SCRATCH:-${TMPDIR:-/tmp}}
 log=${1:-$scratch/history_expire_test.log}
 expire=$here/sbin/bbs-history-expire
 : > "$log"
@@ -25,7 +25,7 @@ NEW=$(( NOW - 29 * DAY ))      # younger than 30 days
 EDGE=$(( NOW - 30 * DAY ))     # exactly 30 days: kept (not older than the cut-off)
 
 newroot() {
-    root=$(mktemp -d "$scratch/exp.XXXXXX")
+    root=$(mktemp -d "$scratch/exp.XXXXXX") || exit 1
     mkdir -p "$root"/{boards/general/x,drop/news,drop/rejected,queue/incoming,state/history/general/m1,state/history/general/m2,state/admin-backup,outside}
     printf 'live post\n' > "$root/boards/general/$OLD-m1.msg"
     printf 'drop\n' > "$root/drop/news/tech-a.txt"
@@ -63,7 +63,7 @@ check "dry-run: nothing moved" test -f "$root/state/history/general/m1/1-$OLD.ms
 check "dry-run: no expired directory" test ! -e "$root/state/expired"
 sums boards drop queue state > "$scratch/exp-after.sum" 2>/dev/null
 check "dry-run: checksums unchanged" cmp -s "$scratch/exp-before.sum" "$scratch/exp-after.sum"
-rm -rf "$root"
+rm -rf "${root:?}"
 
 # --- apply moves candidates to quarantine, keeps the rest -------------------
 newroot
@@ -89,12 +89,12 @@ check "apply: boards, drop and queue checksums unchanged" cmp -s "$scratch/exp-b
 # A second run finds nothing left to move.
 run --apply > "$scratch/exp-apply2.out" 2>>"$log"
 check "apply twice: second run has 0 candidates" grep -q 'candidates=0 ' "$scratch/exp-apply2.out"
-rm -rf "$root"
+rm -rf "${root:?}"
 
 # --- usage ---------------------------------------------------------------------
 newroot
 check "unknown option exits 2" bash -c "BBS_ROOT='$root' '$expire' --delete; test \$? -eq 2"
-rm -rf "$root"
+rm -rf "${root:?}"
 
 echo "history_expire_test: $pass passed, $fail failed (log: $log)" | tee -a "$log"
 [[ $fail -eq 0 ]]

@@ -16,7 +16,7 @@ not() { ! "$@"; }
 
 [[ $(id -u) -ne 0 ]] || { echo "Run as a normal user, not root." >&2; exit 2; }
 
-root=$(mktemp -d "$scratch/xfermenu.XXXXXX")
+root=$(mktemp -d "$scratch/xfermenu.XXXXXX") || exit 1
 mkdir -p "$root"/{published,state/xfer-results,queue/xfer,queue/filedel,queue/filedesc,queue/filearea,queue/filetags,queue/kick,users/alice,home}
 printf 'name=Alice\n' > "$root/users/alice/profile"
 : > "$root/state/transfers.log"
@@ -138,7 +138,7 @@ check "results: asks for tags too" seen "Tags for first.zip"
 keys $'demo amiga\n'
 sleep 0.3
 check "results: tags go to the sorter" eq "$(cat "$root/queue/filetags/1500000200-bbbbbbbb.tags" 2>/dev/null)" "demo amiga"
-rm -f "$root/queue/filetags/1500000200-bbbbbbbb.tags"
+rm -f "${root:?}/queue/filetags/1500000200-bbbbbbbb.tags"
 keys x
 keys q; check "results: back and out" finish
 check "results: each line shown once" bash -c '[[ $(grep -c "Testing first.zip... OK" "$1") == 1 ]]' _ "$out"
@@ -289,7 +289,7 @@ check "last chance: Q aborts too" not grep -q 'Waiting for your browser' "$out"
 keys q; finish
 
 # 13. Flags: A toggles, the list marks them, D takes them.
-rm -f "$flags"
+rm -f "${flags:?}"
 start
 seen "1)" >/dev/null
 keys a
@@ -352,7 +352,7 @@ clear_tickets
 start
 check "flag file: only what exists, once each" seen "Flagged: 2 files."
 keys q; finish
-rm -f "$flags"
+rm -f "${flags:?}"
 
 # 16. Goodbye: logged out when it is done, or when the link has run out. Q stays.
 start
@@ -421,7 +421,7 @@ check "describe: wakes the sorter" bash -c '[[ -n $(ls -A "$1") ]]' _ "$root/que
 keys x
 sleep 0.3
 keys q; sleep 0.3; keys q; finish
-rm -f "$req"
+rm -f "${req:?}"
 find "$root/queue/kick" -type f -delete
 start
 seen "3)" >/dev/null
@@ -442,7 +442,7 @@ keys $'\n'
 check "describe: empty text asks to remove it" seen "Saved."
 check "describe: the empty request" bash -c '[[ -e $1 && ! -s $1 ]]' _ "$root/queue/filedesc/$ID2.desc"
 keys x; sleep 0.3; keys q; sleep 0.3; keys q; finish
-rm -f "$root/queue/filedesc/$ID2.desc"
+rm -f "${root:?}/queue/filedesc/$ID2.desc"
 mv "$root/queue/filedesc" "$root/queue/filedesc.away"
 start
 seen "3)" >/dev/null
@@ -524,7 +524,7 @@ check "flag cap: the 21st is refused" seen "You can flag up to 20 files at a tim
 keys x; sleep 0.3
 check "flag cap: nothing added" bash -c '[[ $(wc -l < "$1") == 20 ]]' _ "$flags"
 keys q; finish
-rm -f "$flags"
+rm -f "${flags:?}"
 
 # 21. No files: U is there, D is not.
 find "$root/published" -type f -delete
@@ -586,7 +586,7 @@ check "move: says what happens" seen "It moves to Demos within a minute."
 check "move: the request" eq "$(cat "$req" 2>/dev/null)" demos
 check "move: the sorter is woken" bash -c 'compgen -G "$1/queue/kick/*" >/dev/null' _ "$root"
 keys x; sleep 0.3
-rm -f "$req"
+rm -f "${req:?}"
 mv "$root/queue/filearea" "$root/queue/filearea.away"
 keys m; seen "Move it" >/dev/null; keys 2
 check "move: no queue, says so" seen "Could not ask for that right now."
@@ -597,7 +597,7 @@ keys f; sleep 0.3; keys q; sleep 0.3; keys q
 check "areas: flags show across the areas" seen "Flagged: 1 file. D takes them."
 check "areas: D is offered" seen "D) Download"
 keys q; finish
-rm -f "$root/home/.bashbbs-flags"
+rm -f "${root:?}/home/.bashbbs-flags"
 start BBS_START=file_areas
 seen "Demo text" >/dev/null; keys 3; seen "Files: Music" >/dev/null; keys 1
 seen "theirs.mod" >/dev/null; sleep 0.4
@@ -610,7 +610,7 @@ start BBS_START=file_areas
 seen "Demo text" >/dev/null; keys 3; seen "Files: Music" >/dev/null; keys 1
 check "move: a sysop gets the key" seen "M) Move"
 keys q; sleep 0.3; keys q; sleep 0.3; keys q; finish
-rm -f "$root/sysops"
+rm -f "${root:?}/sysops"
 printf 'general|General|Only this\n' > "$root/etc/file-areas"
 start BBS_START=file_areas
 check "one area: straight to the list" seen "mine.mod"
@@ -625,7 +625,7 @@ keys q; sleep 0.3
 keys u; seen "x.cgi/" >/dev/null
 check "one area: no area on the upload" not grep -q 'Area:' "$out"
 keys q; sleep 0.3; keys q; finish
-rm -rf "$root/etc"
+rm -rf "${root:?}/etc"
 
 echo "xfer_menu_test: $pass passed, $fail failed (log: $log)"
 [[ $fail -eq 0 ]]

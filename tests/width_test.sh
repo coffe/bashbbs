@@ -14,7 +14,7 @@ check() { local d=$1; shift
     if "$@" >>"$log" 2>&1; then pass=$((pass + 1)); echo "ok   $d" >>"$log"
     else fail=$((fail + 1)); echo "FAIL $d" | tee -a "$log"; fi; }
 
-root=$(mktemp -d "$scratch/width.XXXXXX")
+root=$(mktemp -d "$scratch/width.XXXXXX") || exit 1
 home=$root/home
 mkdir -p "$root"/{boards/general,boards/news/ai,meta,state,wall,queue/incoming} "$home"/Maildir/{new,cur,tmp}
 : > "$root/meta/news.sections"

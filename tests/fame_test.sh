@@ -15,7 +15,7 @@ check() { local d=$1; shift
 eq() { [[ $1 == "$2" ]]; }
 not() { ! "$@"; }
 
-root=$(mktemp -d "$scratch/fame.XXXXXX")
+root=$(mktemp -d "$scratch/fame.XXXXXX") || exit 1
 home=$root/home; mkdir -p "$home"
 mkdir -p "$root"/{queue/incoming,state,drop/rejected,wall,lib,meta,users} "$root"/boards/{general,pub,secret,news}
 cp "$here/lib/news-categories.conf" "$root/lib/"
@@ -72,7 +72,7 @@ lib handle_post "$root/p5" bbs-alice
 check "post on the news board not logged" eq "$(grep -c "post alice" "$AL")" 1
 
 # 3. Backfill: from posts on disk, once.
-rm -f "$AL"; rm -f "$root"/boards/*/*.msg "$root"/wall/*.msg
+rm -f "${AL:?}"; rm -f "${root:?}"/boards/*/*.msg "${root:?}"/wall/*.msg
 mkmsg "$root/boards/general/1-a.msg" alice 2026-10-01T10:00:00Z
 mkmsg "$root/boards/general/2-b.msg" bob 2026-10-02T10:00:00Z
 mkmsg "$root/boards/general/3-c.msg" carol 2026-10-03T10:00:00Z deleted
@@ -99,7 +99,7 @@ printf 'Board: pub\nSubject: Blank\n\n  \n\n' > "$root/p6"
 check "empty post rejected" not lib handle_post "$root/p6" bbs-alice
 check "empty post not logged" not grep -q 'keep2' "$AL"
 { printf 'Msgid: y\nAuthor: blank\nNode: n\nDate: 2026-10-09T10:00:00Z\nSubject: s\n\n \n'; } > "$root/boards/general/8-h.msg"
-rm -f "$AL"; lib activity_backfill
+rm -f "${AL:?}"; lib activity_backfill
 check "backfill: empty body skipped" not grep -q blank "$AL"
 printf '2026-10-01 post alice\n2026-10-01 post alice\n2026-10-01 post gone\n2026-10-10 wall erin\n2026-10-10 call zed\n' > "$AL"
 mkmsg "$root/boards/general/2-b.msg" bob 2026-10-02T10:00:00Z deleted
@@ -111,7 +111,7 @@ check "recount: empty post does not count" not grep -q 'post blank' "$AL"
 check "recount: wall kept" grep -qx '2026-10-10 wall erin' "$AL"
 check "recount: call kept" grep -qx '2026-10-10 call zed' "$AL"
 check "recount: log stays readable" eq "$(stat -c %a "$AL")" 644
-rm -f "$root/boards/general/8-h.msg"
+rm -f "${root:?}/boards/general/8-h.msg"
 
 # 4. Most Active: order, hidden, cap at 10.
 : > "$AL"
@@ -127,7 +127,7 @@ check "most active: call-only user not listed" not grep -q callonly "$root/ma.tx
 echo "boss" > "$root/sysops"; for i in 1 2 3 4 5 6; do echo "2026-10-01 post boss"; done >> "$AL"
 menu_run "$root/ma2.txt" most_active_view
 check "most active: sysop excluded" not grep -q boss "$root/ma2.txt"
-rm -f "$root/sysops"; sed -i '/ boss$/d' "$AL"
+rm -f "${root:?}/sysops"; sed -i '/ boss$/d' "${AL:?}"
 check "most active: ties by name (amy before zed), bob last" eq "$(grep -E '^ +[0-9]+  ' "$root/ma.txt" | awk '{print $2}' | tr '\n' ' ')" "amy zed bob "
 check "most active: counts" grep -Eq '^ +3  amy$' "$root/ma.txt"
 : > "$AL"
@@ -157,7 +157,7 @@ menu_run "$root/r1.txt" records_view
 check "records: calls tie -> earliest date" grep -Eq '^Most calls in a day +2 on 2026-10-03$' "$root/r1.txt"
 check "records: posts (wall counts) tie -> earliest date" grep -Eq '^Most posts in a day +2 on 2026-10-02$' "$root/r1.txt"
 check "records: total calls" grep -Eq '^Total calls +42$' "$root/r1.txt"
-: > "$AL"; rm -f "$root/state/callers.total"
+: > "${AL:?}"; rm -f "${root:?}/state/callers.total"
 menu_run "$root/r2.txt" records_view
 check "records: empty log shows -" grep -Eq '^Most calls in a day +-$' "$root/r2.txt"
 check "records: empty log posts -" grep -Eq '^Most posts in a day +-$' "$root/r2.txt"

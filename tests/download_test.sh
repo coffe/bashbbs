@@ -6,7 +6,7 @@
 # Usage: tests/download_test.sh [logfile]
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-scratch=${SCRATCH:-/tmp/claude-1000/-home-coffe-ai/6dfc6c05-defd-490a-9754-7c823094c94c/scratchpad}
+scratch=${SCRATCH:-${TMPDIR:-/tmp}}
 mkdir -p "$scratch"
 log=${1:-$scratch/download_test.log}
 : > "$log"
@@ -19,7 +19,7 @@ has() { grep -qF -- "$2" <<< "$1"; }
 
 [[ $(id -u) -ne 0 ]] || { echo "Run as a normal user, not root." >&2; exit 2; }
 
-root=$(mktemp -d "$scratch/dl.XXXXXX")
+root=$(mktemp -d "$scratch/dl.XXXXXX") || exit 1
 mkdir -p "$root"/{home,fakebin,published,queue/transfers,queue/ip,state,incoming/alice}
 chmod 1733 "$root/queue/transfers" "$root/queue/ip"
 
@@ -61,7 +61,7 @@ shell_run() {
 }
 
 # 1. Download: the newest file with that name is sent, byte for byte.
-rm -f "$root/sent.bin" "$root/sent.name"
+rm -f "${root:?}/sent.bin" "${root:?}/sent.name"
 shell_run "scp -f notes.txt"
 check "download: exit 0" eq "$rc" 0
 check "download: newest version sent" eq "$(cat "$root/sent.bin" 2>/dev/null)" "newer version"
@@ -72,14 +72,14 @@ check "download: stored file untouched" eq "$(cat "$root/published/1500000100-bb
 # 2. Refusals: no such name, a path, -r, two modes, extra arguments.
 for c in "scp -f nothere.txt" "scp -f ../published/1500000000-aaaaaaaa" "scp -f -r notes.txt" \
          "scp -t -f notes.txt" "scp -f notes.txt pic.bin" "scp -f .hidden"; do
-    rm -f "$root/sent.bin"
+    rm -f "${root:?}/sent.bin"
     shell_run "$c"
     check "refused: $c" bash -c '[[ $1 -ne 0 && ! -e $2 ]]' _ "$rc" "$root/sent.bin"
 done
 check "refusal message is one line" eq "$(printf '%s\n' "$out" | wc -l)" 1
 
 # 3. A failed send is not logged.
-rm -f "$root/queue/transfers"/*
+rm -f "${root:?}/queue/transfers"/*
 FAKE_SCP_RC=1 shell_run "scp -f pic.bin"
 check "failed send returns the scp exit code" eq "$rc" 1
 check "failed send writes no record" eq "$(ls -A "$root/queue/transfers" | wc -l)" 0
@@ -96,7 +96,7 @@ shell_run "scp -t incoming/x" alice 198.51.100.7
 check "upload start records the address" eq "$(cat "$root/queue/ip/alice")" "198.51.100.7"
 check "upload accepted under quota" eq "$rc" 0
 shell_run "scp -t x" alice 198.51.100.7 && true
-rm -f "$root/scp.args"
+rm -f "${root:?}/scp.args"
 UPLOAD_USER_QUOTA=5 shell_run "scp -t x" alice 198.51.100.7
 check "upload refused when over quota, no scp started" bash -c \
     '[[ $1 -ne 0 && ! -e $2 && $3 == *"quota"* ]]' _ "$rc" "$root/scp.args" "$out"

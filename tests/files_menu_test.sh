@@ -19,7 +19,7 @@ before() { [[ $1 == *"$2"*"$3"* ]]; }
 
 [[ $(id -u) -ne 0 ]] || { echo "Run as a normal user, not root." >&2; exit 2; }
 
-root=$(mktemp -d "$scratch/filesmenu.XXXXXX")
+root=$(mktemp -d "$scratch/filesmenu.XXXXXX") || exit 1
 mkdir -p "$root"/{published,state,queue/filedel,users/sys0p,users/alice,users/ghost,home,bin}
 printf 'sys0p\n' > "$root/sysops"
 printf 'name=Alice\n' > "$root/users/alice/profile"
@@ -73,7 +73,7 @@ out=$(printf 'q' | run_as bbs-bob 1500000400 main_menu)
 check "main menu: no mark when nothing is new" not has "$out" "8) Files *"
 
 # 2. Paging: only a page at a time, N goes on.
-pagedir=$(mktemp -d "$scratch/filespage.XXXXXX")
+pagedir=$(mktemp -d "$scratch/filespage.XXXXXX") || exit 1
 mkdir -p "$pagedir/published" "$pagedir/state" "$pagedir/home"
 for i in $(seq 1 12); do
     id=$((1500001000 + i))-0000000$((i % 10))
@@ -89,7 +89,7 @@ out=$(printf ' q' | page files_menu)
 check "paging: Space shows the rest" has "$out" "page02.zip"
 
 # 3. Empty.
-emptydir=$(mktemp -d "$scratch/filesempty.XXXXXX"); mkdir -p "$emptydir/home"
+emptydir=$(mktemp -d "$scratch/filesempty.XXXXXX") || exit 1; mkdir -p "$emptydir/home"
 out=$(printf 'q' | ( export BBS_ROOT="$emptydir" HOME="$emptydir/home" BASHBBS_TEST=1 BASHBBS_TEST_ID=bbs-bob TERM=dumb \
           BASHBBS_COLOR=0 COLUMNS=100; source "$here/lib/menu.sh"; files_menu ))
 check "empty: says so, still shows how to upload" bash -c '[[ $1 == *"No files yet"* && $1 == *"scp -O"* ]]' _ "$out"
@@ -196,7 +196,7 @@ check "list: the description, every line" has "$out" "Second of it"
 
 # The whole FILE_ID.DIZ in the list: a file with 10 lines fills the page (24 rows, room 14),
 # so the next one with 10 lines waits for N.
-dizdir=$(mktemp -d "$scratch/filesdiz.XXXXXX"); mkdir -p "$dizdir/published" "$dizdir/state" "$dizdir/home"
+dizdir=$(mktemp -d "$scratch/filesdiz.XXXXXX") || exit 1; mkdir -p "$dizdir/published" "$dizdir/state" "$dizdir/home"
 for f in 1500002001-0000000a:older.lha:Old 1500002002-0000000b:newer.lha:New; do
     IFS=: read -r id nm tag <<< "$f"
     printf 'x' > "$dizdir/published/$id"
@@ -278,7 +278,7 @@ out=$(printf ' q' | bob file_areas)
 check "many areas: next page" has 'Area 14' "$out"
 out=$(printf '14\nq' | bob file_areas)
 check "many areas: two digits" has 'Files: Area 14' "$out"
-rm -f "$root/etc/file-areas"
+rm -f "${root:?}/etc/file-areas"
 
 # --- list_fit: the quick way gives the same text as the table in wrap.py ---
 fit_same() { # fit_same <width> <text>

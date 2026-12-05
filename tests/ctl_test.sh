@@ -18,7 +18,7 @@ json_ok() { python3 -c 'import json,sys; json.load(sys.stdin)' <<< "$1"; }
 [[ $(id -u) -ne 0 ]] || { echo "Run as a normal user, not root." >&2; exit 2; }
 command -v python3 >/dev/null || { echo "python3 needed to check JSON." >&2; exit 2; }
 
-root=$(mktemp -d "$scratch/ctl.XXXXXX")
+root=$(mktemp -d "$scratch/ctl.XXXXXX") || exit 1
 mkdir -p "$root/boards/general" "$root/boards/whatsup" "$root/applications/incoming"
 
 # post <board> <epoch> <id> <author> <subject> [deleted]

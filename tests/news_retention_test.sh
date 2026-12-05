@@ -4,7 +4,7 @@
 # Usage: tests/news_retention_test.sh [logfile]
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-scratch=${SCRATCH:-/tmp/claude-1000/-home-coffe-ai/9270f812-a8e8-489e-98ef-c43ba3eb8e0a/scratchpad}
+scratch=${SCRATCH:-${TMPDIR:-/tmp}}
 quar=$scratch/karantan-news-tests; mkdir -p "$quar"  # no deletes: test dirs and files are moved here
 log=${1:-$scratch/news_retention_test.log}
 : > "$log"
@@ -13,7 +13,7 @@ check() { local d=$1; shift
     if "$@" >>"$log" 2>&1; then pass=$((pass + 1)); echo "ok   $d" >>"$log"
     else fail=$((fail + 1)); echo "FAIL $d" | tee -a "$log"; fi; }
 
-root=$(mktemp -d "$scratch/ret.XXXXXX")
+root=$(mktemp -d "$scratch/ret.XXXXXX") || exit 1
 mkdir -p "$root"/boards/news/{ai,security} "$root/boards/general" "$root/lib" "$root/drop/news" "$root/drop/rejected" "$root/queue/incoming"
 cp "$here/lib/news-categories.conf" "$root/lib/"
 now=$(date +%s)

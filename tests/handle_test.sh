@@ -17,7 +17,7 @@ eq() { [[ $1 == "$2" ]]; }
 not() { ! "$@"; }
 has() { grep -qF -- "$2" "$1"; }
 
-root=$(mktemp -d "$scratch/handle.XXXXXX")
+root=$(mktemp -d "$scratch/handle.XXXXXX") || exit 1
 home=$root/home; mkdir -p "$home"
 mkdir -p "$root"/{queue/incoming,state,drop/rejected,wall,lib,boards/general,meta}
 cp "$here/lib/news-categories.conf" "$root/lib/"
@@ -84,7 +84,7 @@ check "user list shows handles and plain logins" bash -c 'grep -q "^EALL/HT " "$
 qset() { queue_request() { cat > "$BBS_ROOT/q.out"; }; printf '%s\n\n' "$1" | handle_set; }
 menu_run "$root/set.txt" qset "  New/One "
 check "H in Settings queues set-handle, trimmed" eq "$(cat "$root/q.out")" $'Action: set-handle\nHandle: New/One'
-rm -f "$root/q.out"
+rm -f "${root:?}/q.out"
 menu_run "$root/set2.txt" qset "a@b"
 check "H in Settings refuses @ before queueing" bash -c 'test ! -e "$1/q.out" && grep -q "Not allowed" "$2"' _ "$root" "$root/set2.txt"
 
@@ -125,5 +125,5 @@ check "bbs-fido: handle_of maps a login, leaves others" eq "${out% * *}" "EALL/H
 check "bbs-fido: netmail To the handle goes to its account" eq "${out#* * }" "eall eall"
 
 echo "pass=$pass fail=$fail"
-rm -rf "$root"
+rm -rf "${root:?}"
 [[ $fail -eq 0 ]]

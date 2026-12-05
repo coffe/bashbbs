@@ -15,7 +15,7 @@ check() { local d=$1; shift
     else fail=$((fail + 1)); echo "FAIL $d" | tee -a "$log"; fi; }
 eq() { [[ $1 == "$2" ]] || { printf 'got: %q\nwant: %q\n' "$1" "$2"; return 1; }; }
 
-root=$(mktemp -d "$scratch/fse.XXXXXX")
+root=$(mktemp -d "$scratch/fse.XXXXXX") || exit 1
 mkdir -p "$root/home"
 fse=$here/lib/fse.py
 drive() { python3 "$here/tests/pty_drive.py" --cols 80 --rows 24 --timeout 20 --out "$root/screen" "$@"; }
@@ -59,5 +59,5 @@ drive --step "alone: Save=>${long}\\x1a" --step 'Too long=>\x03a' -- env BBS_ROO
 check "mail over 8192 bytes: save stays" eq "$(cat "$root/out7")" "rc=1"
 
 echo "fse_test: $pass passed, $fail failed (log $log)"
-rm -rf "$root"
+rm -rf "${root:?}"
 (( fail == 0 ))

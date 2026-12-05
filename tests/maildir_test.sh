@@ -12,8 +12,8 @@ check() { # check <description> <command...>
     if "$@" >/dev/null 2>&1; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL $d"; fi
 }
 
-root=$(mktemp -d)
-trap 'rm -rf "$root"' EXIT
+root=$(mktemp -d) || exit 1
+trap 'rm -rf "${root:?}"' EXIT
 home="$root/home/alice"
 mkdir -p "$home"
 owner="$(id -un):$(id -gn)"
@@ -39,8 +39,8 @@ check "missing home is refused" bash -c "! bash '$here/sbin/bbs-maildir' '$root/
 
 # Owner: as non-root, chown cannot be tested for real. A stub install records its
 # arguments instead, and the sysop and a regular user must each get their own owner.
-stub=$(mktemp -d)
-trap 'rm -rf "$root" "$stub"' EXIT
+stub=$(mktemp -d) || exit 1
+trap 'rm -rf "${root:?}" "${stub:?}"' EXIT
 printf '#!/bin/bash\necho "$@" >> "$STUB_LOG"\n' > "$stub/install"
 chmod +x "$stub/install"
 eq() { [[ $1 == "$2" ]]; }

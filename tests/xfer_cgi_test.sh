@@ -4,7 +4,7 @@
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 base=${SCRATCH:-${TMPDIR:-/tmp}}
-root=$(mktemp -d "$base/xfer-cgi.XXXXXX")
+root=$(mktemp -d "$base/xfer-cgi.XXXXXX") || exit 1
 log=${1:-$root/test.log}
 out=$root/.out
 pass=0 fail=0

@@ -14,7 +14,7 @@ check() { local d=$1; shift
     if "$@" >>"$log" 2>&1; then pass=$((pass + 1)); echo "ok   $d" >>"$log"
     else fail=$((fail + 1)); echo "FAIL $d" | tee -a "$log"; fi; }
 
-root=$(mktemp -d "$scratch/intro.XXXXXX")
+root=$(mktemp -d "$scratch/intro.XXXXXX") || exit 1
 mkdir -p "$root/etc/intro"
 src=$here/ascii-art/intro
 if [[ -f $src/art-1.txt ]]; then cp "$src"/* "$root/etc/intro/"
@@ -189,7 +189,7 @@ BASHBBS_TEST_TODAY=1101 TAIL=5 run 80 "" "$root/season-2nd.out"
 check "season: skull only once, not on the second screen" bash -c "[ \$(grep -c HaLooJen '$root/season-2nd.out') -eq 1 ]"
 
 # 6e. Captions are centred on the art above, whatever its width; colour codes kept.
-cdir=$(mktemp -d "$scratch/intro-centre.XXXXXX"); mkdir -p "$cdir/etc/intro"
+cdir=$(mktemp -d "$scratch/intro-centre.XXXXXX") || exit 1; mkdir -p "$cdir/etc/intro"
 printf '  ####################\n  #  å°¦ art  #\n' > "$cdir/etc/intro/a.txt"       # columns 2..21: first + end = 2 + 22
 printf '            hi\n\n\033[1;33m   abcd\033[0m\n%s\n' "$(printf '%050d' 0)" > "$cdir/etc/intro/c.txt"
 check "intro_mid and intro_caption: centred per line, codes kept, clamped" bash -c "
@@ -199,13 +199,13 @@ out=\$(intro_caption '$cdir/etc/intro/c.txt' \"\$m\" 40)
 want=\$(printf '           hi\n\n\033[1;33m          abcd\033[0m')
 got=\${out%\$'\n'*}; [[ \$got == \"\$want\" ]] || { printf '%q\n%q\n' \"\$got\" \"\$want\"; exit 1; }
 last=\${out##*\$'\n'}; [[ \$last == 0* ]]   # wider than the terminal: starts at column 0"
-rm -rf "$cdir"
+rm -rf "${cdir:?}"
 
 # 7. The start loop calls intro_run before the welcome screen.
 check "start block: intro_run before welcome_screen" bash -c "grep -n -A2 -F '\${BASHBBS_TEST:-} ]]; then' '$here/lib/menu.sh' | tail -3 | tr '\n' ' ' | grep -q 'intro_run.*welcome_screen'"
 
 # 8. intro_anim: orange, the art unchanged, the greeting under it, any key finishes it.
-adir=$(mktemp -d "$scratch/anim.XXXXXX"); mkdir -p "$adir/etc/intro"
+adir=$(mktemp -d "$scratch/anim.XXXXXX") || exit 1; mkdir -p "$adir/etc/intro"
 printf '  .oOo.\n .o  Oo.\n  `oOo`\n' > "$adir/etc/intro/p.txt"
 anim() { # anim <keydelay|-> <term>: runs intro_anim on a pipe, prints the raw output and the time
     ( [[ $1 != - ]] && sleep "$1" && echo x; sleep 6 ) | BBS_ROOT="$adir" BASHBBS_TEST_ID=bbs-alice BASHBBS_TEST=1 BASHBBS_COLOR=1 TERM=$2 bash -c "
@@ -219,11 +219,11 @@ anim - linux > "$adir/b.out"
 check "intro_anim: plain ANSI oranges on a 16-colour terminal" bash -c "grep -q $'\033\\[0;33m' '$adir/b.out' && grep -q $'\033\\[1;33m' '$adir/b.out'"
 anim 0.3 xterm > "$adir/c.out"
 check "intro_anim: a key during the hold goes on at once" bash -c "grep -q 'rc=0 t=[01]\$' '$adir/c.out'"
-rm -rf "$adir"
+rm -rf "${adir:?}"
 
 # 9. intro_boot: green, the text as it is, the bar filled over an empty one, about 3 s,
 # any key finishes it, file text never run, a missing file skipped by intro_run.
-bdir=$(mktemp -d "$scratch/boot.XXXXXX"); mkdir -p "$bdir/etc/intro"
+bdir=$(mktemp -d "$scratch/boot.XXXXXX") || exit 1; mkdir -p "$bdir/etc/intro"
 cp "$here/examples/intro/boot.txt" "$bdir/etc/intro/boot.txt"
 # One payload per line: a long scratch path must not make a line too wide to show.
 printf 'HEAD\n$(touch %s/pwned)\n`touch %s/pwned2`\n' "$bdir" "$bdir" > "$bdir/etc/intro/evil.txt"
@@ -244,7 +244,7 @@ boot - evil.txt 0 > "$bdir/c.out"
 check "intro_boot: file text is printed, never run" bash -c "[[ ! -e '$bdir/pwned' && ! -e '$bdir/pwned2' ]] && grep -qF '\$(touch' '$bdir/c.out'"
 printf 'boot missing.txt 1\n' > "$bdir/etc/intro/intro.conf"
 check "intro_run: a missing boot file is skipped" bash -c "cd '$bdir' && script -qec \"env BBS_ROOT='$bdir' BASHBBS_TEST_ID=bbs-alice BASHBBS_TEST=1 bash -c 'source $here/lib/menu.sh; intro_run; echo RC=\\\$?'\" /dev/null < /dev/null | grep -q RC=0"
-rm -rf "$bdir"
+rm -rf "${bdir:?}"
 
 echo "intro_test: $pass passed, $fail failed (log: $log)"
 [[ $fail -eq 0 ]]

@@ -13,7 +13,7 @@ check() { local d=$1; shift
     else fail=$((fail + 1)); echo "FAIL $d" | tee -a "$log"; fi; }
 eq() { [[ $1 == "$2" ]]; }
 not() { ! "$@"; }
-root=$(mktemp -d "$scratch/pins.XXXXXX")
+root=$(mktemp -d "$scratch/pins.XXXXXX") || exit 1
 home=$root/home; mkdir -p "$home"
 mkdir -p "$root"/{queue/incoming,state,drop/rejected,wall,lib,meta,users} "$root"/boards/general
 cp "$here/lib/news-categories.conf" "$root/lib/"

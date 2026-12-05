@@ -15,8 +15,8 @@ has() { grep -q -- "$2" "$1"; }
 not() { ! "$@"; }
 [[ $(id -u) -ne 0 ]] || { echo "Run as a normal user, not root." >&2; exit 2; }
 
-root=$(mktemp -d "$scratch/mr.XXXXXX")
-out=$(mktemp -d "$scratch/mrout.XXXXXX")
+root=$(mktemp -d "$scratch/mr.XXXXXX") || exit 1
+out=$(mktemp -d "$scratch/mrout.XXXXXX") || exit 1
 home=$root/home
 mkdir -p "$root"/{boards,meta,queue/incoming} "$home"/Maildir/{tmp,new,cur}
 ESC=$'\033'

@@ -4,7 +4,7 @@
 # Usage: tests/fido_board_test.sh [logfile]
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-scratch=${SCRATCH:-/tmp/claude-1000/-home-coffe-ai/d1734d7a-ba5d-4ad7-aeee-cb0f3089f2e5/scratchpad}
+scratch=${SCRATCH:-${TMPDIR:-/tmp}}
 log=${1:-$scratch/fido_board_test.log}
 : > "$log"
 pass=0; fail=0
@@ -14,7 +14,7 @@ check() { local d=$1; shift
 eq() { [[ $1 == "$2" ]]; }
 hval() { sed '/^$/q' "$1" | sed -n "s/^$2: *//p" | head -n 1; }
 
-root=$(mktemp -d "$scratch/fido.XXXXXX")
+root=$(mktemp -d "$scratch/fido.XXXXXX") || exit 1
 mkdir -p "$root"/{boards/general,boards/fsx_gen,meta,queue/incoming,state,drop/rejected,lib,t,home}
 cp "$here/lib/news-categories.conf" "$root/lib/"
 : > "$root/meta/fsx_gen.fido"
@@ -98,7 +98,7 @@ check "long echo: first page starts at 1" grep -q '^ *1) ' <<<"$first"
 check "long echo: first page fits 24 rows" bash -c '! grep -q "^ *1[0-9]) " <<<"$1"' _ "$first"
 check "long echo: Space) More offered" grep -q 'Space) More' <<<"$out"
 check "long echo: Space shows the next page" bash -c 'n=$(grep -o "^ *[0-9]*) " <<<"$1" | tr -d " )" | sort -n | tail -1); (( n > 7 && n < 59 ))' _ "$out"
-rm -rf "$root/boards/fsx_ads" "$root/meta/fsx_ads.fido"
+rm -rf "${root:?}/boards/fsx_ads" "${root:?}/meta/fsx_ads.fido"
 
 # netmail in the inbox: the fido address stays in From, a local sender is cut at @
 printf 'Message-ID: <a@fido>\nDate: Wed, 18 Nov 2026 08:05:09 -0000\nFrom: Jane@21:99/1\nTo: alice\nSubject: Hej\nX-Fido-Msgid: 21:99/1 abc\n\nnetmail body\n' > "$root/t/nm"
@@ -195,5 +195,5 @@ check "nets file: fsx author still gets M)" grep -q 'M) Mail privately' <<<"$(BA
 check "nets file: tqw author shown whole" grep -q 'Tom@tqw' <<<"$(t show_post "$T" 60)"
 check "nets file: zone 1337 is tqwNet" eq "$(t ftn_net 1337)" tqwNet
 check "nets file: another zone goes via the first net" eq "$(t ftn_net 2)" fsxNet
-rm -f "$T" "$root/state/fido/nets"
-echo "pass=$pass fail=$fail"; rm -rf "$root"; (( fail == 0 ))
+rm -f "${T:?}" "${root:?}/state/fido/nets"
+echo "pass=$pass fail=$fail"; rm -rf "${root:?}"; (( fail == 0 ))

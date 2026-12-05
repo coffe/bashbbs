@@ -7,7 +7,7 @@
 # shows only failures and the summary)
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-scratch=${SCRATCH:-/tmp/claude-1000/-home-coffe-ai/81c6d1f3-937f-4f45-baab-9156c4599c8c/scratchpad}
+scratch=${SCRATCH:-${TMPDIR:-/tmp}}
 log=${1:-$scratch/whats_new_test.log}
 : > "$log"
 pass=0; fail=0
@@ -28,7 +28,7 @@ ends() { # ends <text> <file>: a line ends with <text> (the pty puts it after th
 
 [[ $(id -u) -ne 0 ]] || { echo "Run as a normal user, not root." >&2; exit 2; }
 
-root=$(mktemp -d "$scratch/wn.XXXXXX")
+root=$(mktemp -d "$scratch/wn.XXXXXX") || exit 1
 home=$root/home/bbs-alice
 T0=1500000000                       # the previous login (2017), 10 digits like a real epoch
 mkdir -p "$root"/{boards/general,boards/secret,boards/news/general,wall} \
@@ -62,7 +62,7 @@ welcome() {
 snapshot() { find "$root/boards" "$root/wall" "$home/Maildir" -printf '%p %s\n' 2>/dev/null | sort; }
 
 # 1. First visit: no baseline yet, so no counts; the login file is created, mode 600.
-rm -f "$home/.bashbbs-seen"
+rm -f "${home:?}/.bashbbs-seen"
 welcome "" "$root/first.txt"
 check "first visit: greeting shown" grep -qx 'First visit. Welcome to BashBBS.' "$root/first.txt"
 check "first visit: no board or wall counts" not grep -q 'new post' "$root/first.txt"

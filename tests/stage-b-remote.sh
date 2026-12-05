@@ -73,7 +73,7 @@ ln -sf /etc/shadow "$Q/evil.post"
 publish
 leak=$(grep -l 'root:' "$GEN"/*.msg 2>/dev/null | wc -l)
 [[ $leak -eq 0 ]] && ok "symlink to /etc/shadow not published" || bad "symlink content leaked"
-rm -f "$Q/evil.post"
+rm -f "${Q:?}/evil.post"
 
 # 6. Users cannot list the queue or write into boards directly.
 sudo -u bbs-testa ls "$Q" >/dev/null 2>&1 && bad "queue listable by user" || ok "queue not listable by user"
@@ -84,7 +84,7 @@ sudo -u bbs-testa sh -c "echo x > $GEN/stage-b-direct.msg" 2>/dev/null \
 sudo -u bbs-testb sh -c "printf 'Board: general\nSubject: stage-b-hard\n\nx\n' > $Q/testb-src.tmp"
 sudo -u bbs-testa ln "$Q/testb-src.tmp" "$Q/testa-link.post" 2>/dev/null \
     && bad "hard link to another user's file was created" || ok "hard link to another user's file refused"
-rm -f "$Q/testb-src.tmp" "$Q/testa-link.post"
+rm -f "${Q:?}/testb-src.tmp" "${Q:?}/testa-link.post"
 
 # Clean up posts from this run.
 removed=$(grep -l '^Subject: stage-b-' "$GEN"/*.msg 2>/dev/null | wc -l)

@@ -7,7 +7,7 @@
 # only failures and the summary)
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
-scratch=${SCRATCH:-/tmp/claude-1000/-home-coffe-ai/d1734d7a-ba5d-4ad7-aeee-cb0f3089f2e5/scratchpad}
+scratch=${SCRATCH:-${TMPDIR:-/tmp}}
 log=${1:-$scratch/wall_test.log}
 : > "$log"
 pass=0; fail=0
@@ -20,7 +20,7 @@ check() { # check <description> <command...>
 eq() { [[ $1 == "$2" ]]; }
 
 newroot() {
-    root=$(mktemp -d "$scratch/wall.XXXXXX")
+    root=$(mktemp -d "$scratch/wall.XXXXXX") || exit 1
     mkdir -p "$root"/{boards/general,meta,queue/incoming,state,drop/rejected,wall,lib,t}
     cp "$here/lib/news-categories.conf" "$root/lib/"
 }

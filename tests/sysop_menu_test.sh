@@ -16,7 +16,7 @@ not() { ! "$@"; }
 
 [[ $(id -u) -ne 0 ]] || { echo "Run as a normal user, not root." >&2; exit 2; }
 
-root=$(mktemp -d "$scratch/sysop.XXXXXX")
+root=$(mktemp -d "$scratch/sysop.XXXXXX") || exit 1
 mkdir -p "$root"/{boards/general,boards/whatsup,applications/incoming,state/apps-waiting,users/sys0p,users/bob,users/ghost,meta,home,bin}
 printf 'sys0p\n' > "$root/sysops"   # login names without bbs-, as install.sh uses
 printf 'name=Sysop\n' > "$root/users/sys0p/profile"
@@ -64,8 +64,8 @@ echo on > "$root/sysop-menu"
 check "the old sysop-menu file is ignored" not has "$(printf 'q' | lib main_menu)" "Sysop"
 echo 'wall=on' > "$root/features"
 check "no sysop line: Sysop item hidden" not has "$(printf 'q' | lib main_menu)" "Sysop"
-rm -f "$root/sysop-menu"
-rm -f "$root/features"
+rm -f "${root:?}/sysop-menu"
+rm -f "${root:?}/features"
 
 # 2. The sysop screen has six read-only items and goes back on Q.
 out=$(printf 'q' | lib sysop_menu)
@@ -137,7 +137,7 @@ fake_root() {
             id=$(sed -n 's/^id=//p' "$f")
             cp "$f" "$root/seen/$id.req"
             printf 'status=0\nDONE %s\n' "$(sed -n 's/^action=//p' "$f")" > "$root/state/admin-results/$id"
-            rm -f "$f"
+            rm -f "${f:?}"
         done
         sleep 0.1
     done
@@ -205,7 +205,7 @@ check "user detail: note shown, escape stripped" bash -c '[[ $1 == *"I make"*"mu
 check "user list: ghost without contact keeps the short row" not has "$(printf 'q' | lib sysop_users | grep Ghost)" "-"
 out=$(printf '2q' | lib sysop_users)
 check "user detail: empty fields say so" bash -c '[[ $1 == *"(none given)"* && $1 == *"(nothing written)"* ]]' _ "$out"
-rm -rf "$root/state/apps-done"
+rm -rf "${root:?}/state/apps-done"
 out=$(printf '2q' | lib sysop_users)
 check "user detail: suspended account says suspended" bash -c '[[ $1 == *"Status:"*suspended* && $1 == *Unsuspend* ]]' _ "$out"
 
@@ -299,7 +299,7 @@ MAILEOF
 chmod +x "$root/bin/fakemail"
 mkdir -p "$root/users/hid"; printf 'name=Hid\nhidden=yes\n' > "$root/users/hid/profile"
 printf 'bbs-hid:x:2004:2004::/h:/usr/local/sbin/bbs-shell\n' >> "$root/passwd"
-rm -rf "$root/mailcalls"
+rm -rf "${root:?}/mailcalls"
 out=$(printf 'Hello all\nLine one\n.\ny ' | BBS_SENDMAIL="$root/bin/fakemail" lib sysop_mail_all)
 check "mail all: asks with the count" has "$out" "Send to 3 users? [y/N]"
 check "mail all: one sendmail call" bash -c '[[ $(ls "$1"/mailcalls/*.args | wc -l) -eq 1 ]]' _ "$root"
@@ -310,7 +310,7 @@ check "mail all: suspended, system and unknown excluded" bash -c '[[ $1 != *bbs-
 msg=$(cat "$root/mailcalls/0.msg" 2>/dev/null)
 check "mail all: header To is all@ only" bash -c '[[ $1 == *"To: all@bbs.localdomain"* && $1 != *"To: bbs-"* && $1 == *"Subject: Hello all"* && $1 == *"From: sys0p@"* && $1 == *"Line one"* ]]' _ "$msg"
 check "mail all: copy kept in Sent" bash -c '[[ -n $(find "$1" -path "*Sent*" -type f 2>/dev/null) ]]' _ "$root/home"
-rm -rf "$root/mailcalls"
+rm -rf "${root:?}/mailcalls"
 out=$(printf 'Hello\nx\n.\nn' | BBS_SENDMAIL="$root/bin/fakemail" lib sysop_mail_all)
 check "mail all: n sends nothing" bash -c '[[ ! -d $1/mailcalls ]]' _ "$root"
 out=$(printf 'q' | lib sysop_menu)
@@ -361,7 +361,7 @@ check "features: answering y queues features-off sysop" bash -c 'grep -qx action
 narrow() { list_width() { echo 40; }; sysop_menu; }
 out=$(printf 'fq' | lib narrow)
 check "features: 40 columns drops the description" not has "$out" "the Wall"
-kill $fake2 2>/dev/null; rm -f "$root/features"
+kill $fake2 2>/dev/null; rm -f "${root:?}/features"
 clear_seen
 
 echo "sysop_menu_test: $pass passed, $fail failed (log: $log)"

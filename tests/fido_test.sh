@@ -14,7 +14,7 @@ has() { grep -qF -- "$2" <<< "$1"; }
 not() { ! "$@"; }
 fido="$here/sbin/bbs-fido"
 
-top=$(mktemp -d "$scratch/fido.XXXXXX")
+top=$(mktemp -d "$scratch/fido.XXXXXX") || exit 1
 # Packet builder: mk.py pkt OUT ORIGADDR PASS AREA|from|subj|msgid|reply|body ...   (\n in body = CR)
 cat > "$top/mk.py" <<'PY'
 import struct, sys, zipfile
@@ -193,7 +193,7 @@ printf 'fido=off\n' > "$top/D/features"
 run D toss; run D scan
 check "fido=off: no post, no packet, packet stays" test "$(msgs D fsx_gen)" = 1 -a -z "$(find "$top"/D/out "$top"/D/state/fido/out -type f)" -a -e "$top/D/in/n.pkt"
 check "fido=off logged" has "$(cat "$top/D/state/fido/fido.log")" "fido=off"
-printf 'fido = on\n' > "$top/D/features"; rm -f "$top/D/features"
+printf 'fido = on\n' > "${top:?}/D/features"; rm -f "${top:?}/D/features"
 run D toss
 check "no features file = off" test -e "$top/D/in/n.pkt"
 
@@ -213,7 +213,7 @@ check "poll: scanned before binkd" test -n "$(find "$top/E/out" -name '*.flo')"
 check "poll: fresh packet tossed at once" test ! -e "$top/E/in/got.pkt" -a "$(msgs E fsx_gen)" = 2
 # --- hub limit: every connect counted (timer and manual share it), 65 min backoff after M_BSY
 st=$top/E/state/fido
-poll() { rm -f "$top/E/args"; BBS_ROOT=$top/E BBS_FIDO_HOST=hoste BBS_FIDO_BINKD=$top/fakebinkd python3 -I "$fido" poll >/dev/null; }
+poll() { rm -f "${top:?}/E/args"; BBS_ROOT=$top/E BBS_FIDO_HOST=hoste BBS_FIDO_BINKD=$top/fakebinkd python3 -I "${fido:?}" poll >/dev/null; }
 called() { test -e "$top/E/args"; }
 now=$(date +%s)
 check "limit: the poll's connect was recorded" test "$(grep -c . "$st/poll-calls")" = 1
@@ -235,7 +235,7 @@ check "limit: 4 connects in 65 min -> no 5th call" not called
 check "limit: next allowed = 4th newest + 65 min" grep -q "next allowed $(date -u -d @$((now - 900 + 3900)) +%Y-%m-%dT%H:%M)" "$st/fido.log"
 check "limit: aged-out connects pruned from the file" test "$(grep -c . "$st/poll-calls")" = 4
 # a busy or failed call says so in fido.log (binkd still exits 0)
-rm -f "$st/poll-calls" "$st/poll-backoff"
+rm -f "${st:?}/poll-calls" "${st:?}/poll-backoff"
 printf '#!/bin/sh\necho "$@" > %s/E/args\necho "? 20 Nov 18:16:06 [1] got M_BSY: RETRY 0600: Down for maintenance, back soon..." >> %s/binkd.log\necho "+ 20 Nov 18:16:06 [1] done (to 21:3/100@fsxnet, failed, S/R: 0/0 (0/0 bytes))" >> %s/binkd.log\n' "$top" "$st" "$st" > "$top/fakebinkd"
 poll
 check "poll: maintenance M_BSY logged as hub busy" grep -q 'poll: hub busy (RETRY 0600: Down for maintenance, back soon...), nothing sent; binkd exit 0' "$st/fido.log"
@@ -413,5 +413,5 @@ BBS_ROOT=$top/F BBS_FIDO_HOST=hostf python3 -I "$fido" scan
 check "areafix: scan sends the request" bash -c 'test "$(ls "$1/state/fido/netmail/sent" | wc -l)" = 4' _ "$top/F"
 
 echo "pass=$pass fail=$fail"
-rm -rf "$top"
+rm -rf "${top:?}"
 [[ $fail -eq 0 ]]

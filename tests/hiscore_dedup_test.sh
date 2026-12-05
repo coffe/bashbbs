@@ -3,8 +3,8 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 tool=$here/../sbin/bbs-hiscore-dedup
-out=$(mktemp -d)
-trap 'rm -rf "$out"' EXIT
+out=$(mktemp -d) || exit 1
+trap 'rm -rf "${out:?}"' EXIT
 pass=0 fail=0
 check() { if [[ $2 == "$3" ]]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: $1"; echo "  got:  $2"; echo "  want: $3"; fi; }
 
