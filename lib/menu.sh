@@ -82,9 +82,15 @@ paint_v() {
 key() { paint KEY "$1"; [[ $# -gt 1 ]] && printf ' %s' "$2"; return 0; }
 # keyline <literal text>: prints the line with every "N)" / "Q)" token in mint.
 # Only for fixed strings written in this file, never for user text.
-keyline() {
-    if (( ! COLOR )); then printf '%s\n' "$1"; return; fi
-    printf '%s\n' "$1" | sed -E "s/(^|[[:space:]])([0-9A-Za-z#]\\))/\\1${C_KEY}\\2${C_RST}/g"
+keyline() { local kl; keyline_to kl "$1"; printf '%s\n' "$kl"; }
+# keyline_to <var> <literal text>: the same into a variable. The lines are fixed strings,
+# so each one runs sed once per session (a fork per post on a Pi Zero before).
+declare -gA KEYLINE_CACHE=()
+keyline_to() {
+    if (( ! COLOR )); then printf -v "$1" '%s' "$2"; return; fi
+    local k="$C_KEY|$C_RST|$2"
+    [[ -v KEYLINE_CACHE[$k] ]] || KEYLINE_CACHE[$k]=$(printf '%s\n' "$2" | sed -E "s/(^|[[:space:]])([0-9A-Za-z#]\\))/\\1${C_KEY}\\2${C_RST}/g")
+    printf -v "$1" '%s' "${KEYLINE_CACHE[$k]}"
 }
 
 prefs_load() {
@@ -249,7 +255,9 @@ redraw() {
     drain_input
     term_size
     # A terminal type without a terminfo entry (SyncTERM sends "syncterm") makes clear fail.
-    clear 2>/dev/null || printf '\033[H\033[2J'
+    # Its output is kept: TERM does not change in a session, and clear is a fork per screen.
+    [[ -v CLEAR_SEQ ]] || CLEAR_SEQ=$(clear 2>/dev/null) || CLEAR_SEQ=$'\033[H\033[2J'
+    printf '%s' "$CLEAR_SEQ"
 }
 
 # ---- Input lines ------------------------------------------------------------
@@ -1580,13 +1588,28 @@ show_post() {
         return
     fi
     # Wrapped first, then each line coloured and closed (the text is already safe()).
-    printf '%s\n' "$subject" | wrap_text --keep-lines "$width" |
-        while IFS= read -r line; do paint SUBJ "$line"; echo; done
-    echo "by $author, $(local_time "$date")"
-    [[ -n $edited ]] && echo "edited $(local_time "$edited")"
-    printf '%*s\n' "$width" '' | tr ' ' '-'
+    show_subject "$subject" "$width"
+    local_time_to date "$date"
+    echo "by $author, $date"
+    [[ -n $edited ]] && { local_time_to edited "$edited"; echo "edited $edited"; }
+    local rule
+    printf -v rule '%*s' "$width" ''
+    printf '%s\n' "${rule// /-}"
     echo
     show_body "$file" "$width"
+}
+
+# The subject as show_post shows it: wrap_text --keep-lines, each line in SUBJ.
+# Plain text is wrapped in bash (wrap_text forks; it is the same code inside).
+show_subject() { # show_subject <subject> <width>
+    local text=$1$'\n' line LC_ALL=C.UTF-8
+    local -a wt_lines=()
+    if (( $2 >= 10 )) && text_is_simple "$text" nl; then
+        wrap_lines_bash 1 "$2" "$text"
+    else
+        mapfile -t wt_lines < <(printf '%s' "$text" | wrap_text --keep-lines "$2")
+    fi
+    for line in "${wt_lines[@]}"; do paint SUBJ "$line"; echo; done
 }
 
 # Pipe colour codes (Renegade, Mystic: |00-|15 text, |16-|23 background) become SGR,
@@ -1675,7 +1698,11 @@ pins_first() { # pins_first <board>: reorders the global rows, pinned threads fi
 thread_closed() { # thread_closed <board> <root file>
     local pins=$BBS_ROOT/meta/$1.pins id=${2##*/}
     id=${id%.msg}; id=${id#*-}
-    [[ -f $pins ]] && grep -qxF -- "$id closed" "$pins"
+    # as grep -qxF "$id closed", without the fork (once per post shown)
+    local l
+    [[ -f $pins ]] || return 1
+    { while IFS= read -r l || [[ -n $l ]]; do [[ $l == "$id closed" ]] && return 0; done < "$pins"; } 2>/dev/null
+    return 1
 }
 
 # Threads of a board, newest activity first. One line per thread:
@@ -1919,31 +1946,31 @@ thread_view() { # thread_view <board> <root-file>
 }
 
 _thread_view() {
-    local board=$1 root=$2 f i k=0 n rc id p pid at date author width head ep
-    local -a files=() ids=()
+    local board=$1 root=$2 f i k=0 n rc id p pid at date author width head ep label
+    local -a files=() ids=() dels=()
     mapfile -t files < <(board_threads "$board" "$BOARDS_SINCE" "$root")
     n=${#files[@]}
     (( n )) || return 0
-    for f in "${files[@]}"; do hdr_read "$f"; ids+=("${HDR[Msgid]-}"); done
+    for f in "${files[@]}"; do hdr_read "$f"; ids+=("${HDR[Msgid]-}"); dels+=("${HDR[Deleted]-}"); done
     # The first new, active post; the file name starts with the publish epoch.
     if [[ -n $TV_TH ]]; then
         for (( i = 0; i < n; i++ )); do
             ep=${files[i]##*/}; ep=${ep%%-*}
-            hdr_read "${files[i]}"
-            [[ -z ${HDR[Deleted]-} && $ep =~ ^[0-9]+$ ]] && (( 10#$ep > TV_TH )) && { k=$i; break; }
+            [[ -z ${dels[i]} && $ep =~ ^[0-9]+$ ]] && (( 10#$ep > TV_TH )) && { k=$i; break; }
         done
     fi
+    label=$(board_label "$board")
     while true; do
         f=${files[k]}
         redraw
-        local_header "$(board_label "$board")" "[Q] Back"
-        width=$(term_width)
-        hdr_read "$f"; author=${HDR[Author]-}; date=$(local_time "${HDR[Date]-}")
+        local_header "$label" "[Q] Back"
+        term_width_to width
+        hdr_read "$f"; author=${HDR[Author]-}; local_time_to date "${HDR[Date]-}"
         [[ $author == *@* ]] || shown_to author "$author"
         head="#$((k + 1))/$n  $author  $date"
         pid=${HDR[Parent]-}; at=""
         if [[ -n $pid ]]; then
-            for (( i = 0; i < n; i++ )); do [[ ${ids[i]} == "$pid" ]] && at=$((i + 1)); done
+            for (( i = n - 1; i >= 0; i-- )); do [[ ${ids[i]} == "$pid" ]] && { at=$((i + 1)); break; }; done
             [[ -n $at ]] && head+="  · reply to #$at"
         fi
         (( ${#head} > width )) && head=$(printf '%s' "$head" | fold -s -w "$width")
@@ -1987,13 +2014,15 @@ hdr_read() {
             [[ -z $line ]] && break
             [[ $line == *:* ]] || continue
             key=${line%%:*}
-            [[ $key =~ ^[A-Za-z0-9_-]+$ ]] || continue
+            [[ -n $key && $key != *[!A-Za-z0-9_-]* ]] || continue
             [[ -v HDR[$key] ]] && continue
             # The base64 ANSI original of a netmail can be 32 KB: only its presence counts here.
             [[ $key == X-Fido-Ansi ]] && { HDR[$key]=1; continue; }
             val=${line#*:}
-            val=${val#"${val%%[! ]*}"}
-            HDR[$key]=${val//$HDR_CNTRL/}
+            [[ $val == ' '* ]] && { val=${val# }; [[ $val == ' '* ]] && val=${val#"${val%%[! ]*}"}; }
+            # the extglob replace only when a control character can be there (C0, DEL, \xc2, \xe2)
+            [[ $val == *[[:cntrl:]]* || $val == *[$'\xc2\xe2']* ]] && val=${val//$HDR_CNTRL/}
+            HDR[$key]=$val
         done
     } 2>/dev/null < "$1"
     (( ext )) || shopt -u extglob
@@ -2038,7 +2067,9 @@ post_actions() { # post_actions <board> <file>
         [[ $hint == *$'\n' ]] && hint+="A: view the ANSI art" || hint+="  A: view the ANSI art"
     fi
     # Own ANSI art (docs/ansiart.md) as a .ans download.
-    if [[ -z ${HDR[Deleted]-} ]] && feature_on ansiart && grep -qE "$ART_RE" "$f"; then
+    local pa_text=""
+    [[ -z ${HDR[Deleted]-} ]] && { IFS= read -r -d '' pa_text < "$f"; } 2>/dev/null
+    if [[ -z ${HDR[Deleted]-} && $pa_text == *'[ANSI '* ]] && feature_on ansiart && grep -qE "$ART_RE" "$f"; then
         cmds+="${cmds:+  }G) Get .ans"; keys+=Gg
         [[ $hint == *$'\n' ]] && hint+="G: the art as a .ans file" || hint+="  G: the art as a .ans file"
     fi
@@ -2055,8 +2086,8 @@ post_actions() { # post_actions <board> <file>
     if (( n > 1 )); then l1+="  #) Go to"; keys+='#'; hint="Space: next  P: previous  #: go to post
 ${hint#*$'\n'}"; fi
     if (( COLOR )); then
-        l1=$(keyline "$l1" | sed -E "s/\[Space\]/${C_KEY}[Space]${C_RST}/"); l2=$(keyline "$l2")
-        [[ -n $fline ]] && fline=$(keyline "$fline")
+        keyline_to l1 "$l1"; l1=${l1/'[Space]'/"${C_KEY}[Space]${C_RST}"}; keyline_to l2 "$l2"
+        [[ -n $fline ]] && keyline_to fline "$fline"
     fi
     printf '%s\n' "$l1" "$l2" ${fline:+"$fline"}
     # Inside an open post the jump keys are off.
@@ -2203,7 +2234,9 @@ show_body() { # show_body <file> <width> [plain]
     [[ ${3:-} == plain ]] && colour="cat"
     if show_body_fast "$1" "$2"; then
         (( ${#wt_lines[@]} )) || return 0
-        if [[ $colour == cat ]]; then printf '%s\n' "${wt_lines[@]}"; else printf '%s\n' "${wt_lines[@]}" | $colour; fi
+        # Without a |NN code pipe_colours changes nothing: its awk is skipped.
+        if [[ $colour == cat || ${wt_lines[*]} != *'|'[0-2][0-9]* ]]; then printf '%s\n' "${wt_lines[@]}"
+        else printf '%s\n' "${wt_lines[@]}" | $colour; fi
         return
     fi
     (( COLOR )) && color=--color
@@ -2383,7 +2416,11 @@ compose() { # compose <board> <parent> [default subject] [post to quote]
 
 # ---- Stage C: private boards ------------------------------------------------
 
-is_sysop() { grep -qx -- "$me" "$BBS_ROOT/sysops" 2>/dev/null; }
+is_sysop() { # as grep -qx "$me" on the sysops file, without the fork
+    local s
+    { while IFS= read -r s || [[ -n $s ]]; do [[ $s == "$me" ]] && return 0; done < "$BBS_ROOT/sysops"; } 2>/dev/null
+    return 1
+}
 
 # True for the owner or a sysop of a private board. Public boards have no meta file.
 manages() {
