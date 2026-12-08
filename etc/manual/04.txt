@@ -37,6 +37,9 @@ Reading and writing:
 - # jumps to a post by its number inside a thread.
 - O lists the web links in a post (shown only when it has some). Pick
   one to see it in full; R then shows it as a QR code for your phone.
+  A long link becomes a short bbs.piewpiew.se/n.cgi/l... link under the
+  code, easy to type; it leads to the same page. Private boards keep the
+  link itself.
 - A * marks a board or thread with posts you have not read. R in the
   board list marks every board read, also at your next login.
 - A shows the colour original of an ANSI ad from an echo. It is drawn for

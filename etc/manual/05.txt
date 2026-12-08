@@ -11,7 +11,7 @@ callers. Each message is at most 140 characters, so make them count.
 - R marks the Wall read: the new-greetings count at login starts from
   then.
 - O lists the web links on the page, as on the boards (chapter 4): R
-  shows the one you pick as a QR code.
+  shows the one you pick as a QR code (a long link as a short one).
 - It is public. Anyone logged in can read it.
 
 It is the quickest way to say you were here. For longer talk use Boards,

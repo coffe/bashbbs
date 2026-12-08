@@ -120,5 +120,48 @@ rm "$root/wall/1700000006-a.msg"
 printf 'Author: bbs-bob\nDate: 2026-11-18T10:00:00Z\n\nhej\n' > "$root/wall/1700000007-a.msg"
 check "wall without links: no O" not has "$(printf 'q' | run wall_menu)" "O) Links"
 
+# ---- short links: web/n.cgi l<id> -------------------------------------------------
+# cgi <path info>: the Location n.cgi answers with, or its status line.
+cgi() { env BASHBBS_TEST=1 BBS_ROOT="$root" REQUEST_METHOD=GET PATH_INFO="/$1" python3 "$here/web/n.cgi" 2>>"$log" |
+        tr -d '\r' | sed -n 's/^Location: //p; s/^Status: \(404\).*/\1/p' | tail -n 1; }
+sid() { printf '%s' "$1" | sha256sum | cut -c1-8; }
+short() { printf 'https://bbs.piewpiew.se/n.cgi/l%s' "$(sid "$1")"; }
+LP='https://long.example/a/very/long/path/to/something?utm_source=bbs&x=1'
+printf 'Msgid: m5\nAuthor: bbs-bob\nDate: 2026-11-18T10:00:00Z\nSubject: Hi\n\nRead %s.\n' "$LP" > "$root/boards/general/1700000008-d.msg"
+printf 'or' | run post_actions general "$root/boards/general/1700000008-d.msg" >/dev/null
+check "post: a long link is coded as its short link" eq "$(tail -n 1 "$QA")" "$(short "$LP")"
+check "cgi: the short link leads to the post's link" eq "$(cgi "l$(sid "$LP")")" "$LP"
+check "cgi: a short link to a short link works too" eq "$(cgi "l$(sid https://post.example/p)")" https://post.example/p
+privq() { board_is_private() { :; }; "$@"; }
+printf 'or' | run privq post_actions general "$root/boards/general/1700000008-d.msg" >/dev/null
+check "private board: the link itself is coded" eq "$(tail -n 1 "$QA")" "$LP"
+LM=https://mail.example/a/very/long/path/that/is/longer/than/a/short/link
+printf 'From: bbs-bob@local\nTo: bbs-alice@local\nSubject: Hi\n\n%s\n' "$LM" > "$root/home/Maildir/new/1700000009.m2"
+printf 'or' | run mail_actions Inbox "$root/home/Maildir/new/1700000009.m2" >/dev/null
+check "mail: the link itself is coded" eq "$(tail -n 1 "$QA")" "$LM"
+check "cgi: mail is never looked at" eq "$(cgi "l$(sid "$LM")")" 404
+check "cgi: a deleted post's link is gone" eq "$(cgi "l$(sid https://gone.example)")" 404
+check "cgi: the file description's link" eq "$(cgi "l$(sid https://file.example/f)")" https://file.example/f
+printf 'Author: bbs-bob\n\nhej |12https://wall.example/|14x and ftp://no\n' > "$root/wall/1700000010-a.msg"
+check "cgi: a greeting's link as the wall shows it" eq "$(cgi "l$(sid 'https://wall.example/|14x')")" 'https://wall.example/|14x'
+mkdir -p "$root/boards/news/ai"; printf 'Subject: N\n\nhttps://news.example/n\n' > "$root/boards/news/ai/n.msg"
+check "cgi: news posts are not searched" eq "$(cgi "l$(sid https://news.example/n)")" 404
+printf 'Subject: S\n\nhttps://secret.example/s\n' > "$root/boards/general/1700000011-e.msg"; chmod 000 "$root/boards/general/1700000011-e.msg"
+[[ -r $root/boards/general/1700000011-e.msg ]] ||
+    check "cgi: an unreadable post is skipped" eq "$(cgi "l$(sid https://secret.example/s)")" 404
+check "cgi: no such link" eq "$(cgi l00000000)" 404
+check "cgi: l with a bad id" eq "$(cgi l0000000g)" 404
+# The menu and n.cgi must find the same links, or a short link leads nowhere.
+T=$'a https://ex|12ample.org/x. (https://a.se/p) https://w.org/wiki/Foo_(bar), \e[1;31mhttp://b.se/q?x=1&y=2\e[0m! [https://c.se] HTTPS://A.SE/X "https://q.se/\'x"'
+menu_links=$(run found 1 "$T"; run found 0 "$T")
+cgi_links=$(python3 -I - "$here/web/n.cgi" "$T" <<'PY'
+import sys
+src = open(sys.argv[1]).read().replace("\nmain()\n", "\n")
+g = {}; exec(compile(src, "n.cgi", "exec"), g)
+print("\n".join(g["urls"](sys.argv[2])))
+PY
+)
+check "menu and n.cgi find the same links" bash -c '(( $(wc -l <<<"$1") >= 8 )) && [[ $1 == "$2" ]]' _ "$(sort -u <<<"$menu_links")" "$(sort -u <<<"$cgi_links")"
+
 echo "links_test: $pass passed, $fail failed (log: $log)"
 [[ $fail -eq 0 ]]

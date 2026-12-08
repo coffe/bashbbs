@@ -2121,7 +2121,11 @@ ${hint#*$'\n'}"; fi
               [[ $fsubj == Re:* ]] || fsubj="Re: $fsubj"
               mail_write "$fmail" "${fsubj:0:60}" "$fmsg" "$f"; return 2 ;;
         [Bb]) book_save "${fmail%@*}" "${fmail##*@}"; return 2 ;;
-        [Oo]) links_menu || return 1; return 2 ;;
+        [Oo]) # web/n.cgi reads neither News (it has its own links) nor private boards.
+            local pub=1
+            [[ $board == news ]] && pub=0
+            board_is_private "$BBS_ROOT/boards/$board" && pub=0
+            links_menu "$pub" || return 1; return 2 ;;
     esac
     return 0
 }
@@ -2314,9 +2318,10 @@ links_find() { # links_find <pipe 0|1> <text>
 }
 
 # The links in LINKS (links_find): one is shown at once, more are listed by number first.
-links_menu() {
+# <public> 1: the text is readable by the web server (see link_show).
+links_menu() { # links_menu <public 0|1>
     local i n=${#LINKS[@]} w u
-    (( n == 1 )) && { link_show "${LINKS[0]}"; return; }
+    (( n == 1 )) && { link_show "${LINKS[0]}" "$1"; return; }
     while (( n )); do
         redraw
         local_header "Links" "[Q] Back"
@@ -2330,15 +2335,17 @@ links_menu() {
         menu_key "> " "$(digit_keys "$n")Qq" "1-$n: show that link and its QR code   Q: back" local || return 1
         case $MKEY in
             [Qq]) return 0 ;;
-            [1-9]) read_num "$n" && link_show "${LINKS[NUM - 1]}" ;;
+            [1-9]) read_num "$n" && link_show "${LINKS[NUM - 1]}" "$1" ;;
         esac
     done
 }
 
 # One link as text, cut hard to the width so all of it shows, and R for a QR code when
-# qrencode is there.
-link_show() { # link_show <url>
-    local url=$1 w i qr=0
+# qrencode is there. A <public> link (a public post, the wall, a file description) is coded
+# as https://<host>/n.cgi/l<8 hex of its sha256>: web/n.cgi finds it on disk again, and the
+# short link keeps the code small and is easy to type. Mail and private boards code the link.
+link_show() { # link_show <url> [public 0|1]
+    local url=$1 w i qr=0 sum short
     type -P qrencode >/dev/null && qr=1
     redraw
     local_header "Link"
@@ -2348,7 +2355,12 @@ link_show() { # link_show <url>
     if (( qr )); then paint_bar "[R] QR code  [Any key] Back"; else paint_bar "[Any key] Back"; fi
     echo
     read_key_raw || return 1
-    (( qr )) && [[ $MKEY == [Rr] ]] && qr_show "$url"
+    (( qr )) && [[ $MKEY == [Rr] ]] || return 0
+    if [[ ${2:-0} == 1 ]] && sum=$(printf '%s' "$url" | sha256sum); then
+        short=https://${BBS_PUBLIC_HOST:-bbs.piewpiew.se}/n.cgi/l${sum:0:8}
+        (( ${#short} < ${#url} )) && url=$short
+    fi
+    qr_show "$url"
     return 0
 }
 
@@ -3534,7 +3546,7 @@ $hint"
         [Dd]) mail_delete "$f"; return 6 ;;
         [Xx]) mail_export "$f"; return 2 ;;
         [Gg]) art_export "$f"; return 2 ;;
-        [Oo]) links_menu || return 1; return 2 ;;
+        [Oo]) links_menu 0 || return 1; return 2 ;;
     esac
     return 0
 }
@@ -3999,7 +4011,7 @@ E: describe   T: tags   M: move to another area   R: remove (uploader and sysops
 O: links and QR codes" local || return 1
         case $MKEY in
             [Qq]) return 0 ;;
-            [Oo]) links_menu || return 1 ;;
+            [Oo]) links_menu 1 || return 1 ;;
             [Dd])
                 echo
                 xfer_download "$id" || return 1
@@ -5267,7 +5279,7 @@ B M P W: jump   G: log out" || { nav_req=quit; return; }
             [Qq]) return ;;
             [Nn]) wall_write ;;
             [Rr]) read_confirm "Mark the Wall read? [y/N] " && seen_set wall >/dev/null ;;
-            [Oo]) links_menu || { nav_req=quit; return; } ;;
+            [Oo]) links_menu 1 || { nav_req=quit; return; } ;;
             ' ') page=$(( (page + 1) % pages )) ;;
         esac
         [[ -n $nav_req ]] && return
