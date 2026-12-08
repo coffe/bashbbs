@@ -23,3 +23,8 @@ tests/demo.sh
 
 # Built on the machine that runs it, see doors/livechat/build.sh
 doors/livechat/partyline
+
+# Agent instructions: kept local, not published
+AGENTS.md
+CLAUDE.md
+GEMINI.md
