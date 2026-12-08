@@ -2080,6 +2080,16 @@ post_actions() { # post_actions <board> <file>
         fline="M) Mail privately  B) Add to book"; keys+=MmBb
         [[ $hint == *$'\n' ]] && hint+="M: mail the author  B: add to book" || hint+="  M: mail the author  B: add to book"
     fi
+    # Links in the body: O lists them (a line of its own, the others are full at 40 columns).
+    local oline="" pa_body
+    if [[ -z ${HDR[Deleted]-} && $pa_text == *://* ]]; then
+        body_to pa_body "$f"
+        if links_find 1 "$pa_body"; then
+            oline="O) Links (${#LINKS[@]})"; keys+=Oo
+            [[ $hint == *$'\n' ]] || hint+=$'\n'
+            hint+="O: links and QR codes"
+        fi
+    fi
     # Two lines: the full line does not fit in 40 columns.
     # Both lines are built first and written at once (a test harness reacts to "Prev").
     local l1="[Space] Next  P) Prev" l2="${cmds:+$cmds  }Q) Back"
@@ -2088,8 +2098,9 @@ ${hint#*$'\n'}"; fi
     if (( COLOR )); then
         keyline_to l1 "$l1"; l1=${l1/'[Space]'/"${C_KEY}[Space]${C_RST}"}; keyline_to l2 "$l2"
         [[ -n $fline ]] && keyline_to fline "$fline"
+        [[ -n $oline ]] && keyline_to oline "$oline"
     fi
-    printf '%s\n' "$l1" "$l2" ${fline:+"$fline"}
+    printf '%s\n' "$l1" "$l2" ${fline:+"$fline"} ${oline:+"$oline"}
     # Inside an open post the jump keys are off.
     [[ $hint == *$'\n' ]] && hint+="Q: back" || hint+="  Q: back"
     menu_key "> " "$keys" "$hint" local || return 1
@@ -2110,6 +2121,7 @@ ${hint#*$'\n'}"; fi
               [[ $fsubj == Re:* ]] || fsubj="Re: $fsubj"
               mail_write "$fmail" "${fsubj:0:60}" "$fmsg" "$f"; return 2 ;;
         [Bb]) book_save "${fmail%@*}" "${fmail##*@}"; return 2 ;;
+        [Oo]) links_menu || return 1; return 2 ;;
     esac
     return 0
 }
@@ -2269,6 +2281,98 @@ show_body_fast() { # show_body_fast <file> <width>
     [[ -n $body ]] || return 0
     [[ $body == *$'\n' ]] || body+=$'\n'
     wrap_lines_bash 1 "$2" "$body"
+}
+
+# ---- Links and QR codes -----------------------------------------------------
+# O under a post, a mail, the Wall or a file lists the http(s) links in the text and shows
+# one as text, with R for its QR code (as O and R in News). Nothing is ever opened.
+
+# The body of a post, mail or greeting file into <var>: what follows the first empty line,
+# as show_body shows it.
+body_to() { # body_to <var> <file>
+    local bt_text=""
+    { IFS= read -r -d '' bt_text < "$2"; } 2>/dev/null
+    [[ $bt_text == *$'\n\n'* ]] && bt_text=${bt_text#*$'\n\n'} || bt_text=
+    printf -v "$1" '%s' "$bt_text"
+}
+
+# The links in <text> as the reader sees them, into LINKS. <pipe> 1 removes |NN colour codes
+# first (show_body does, except for plain greetings); ANSI always goes. Trailing punctuation
+# and an unpaired ")" are dropped; each link comes once. Text without :// costs no fork.
+# Returns 1 when there is none.
+links_find() { # links_find <pipe 0|1> <text>
+    local strip=cat
+    LINKS=()
+    [[ $2 == *://* ]] || return 1
+    (( $1 )) && strip=pipe_colours
+    mapfile -t LINKS < <(printf '%s\n' "$2" | COLOR=0 $strip | ansi_strip |
+        LC_ALL=C.UTF-8 grep -oiE "https?://[^][:space:][:cntrl:]<>\"'{}\\^\`]+" |
+        awk '{ u = $0
+               while (u ~ /[.,;:!?\]]$/ || (u ~ /\)$/ && u !~ /\(/)) u = substr(u, 1, length(u) - 1)
+               if (u ~ /^[A-Za-z]+:\/\/[^\/?#]/ && !seen[u]++) print u }')
+    (( ${#LINKS[@]} ))
+}
+
+# The links in LINKS (links_find): one is shown at once, more are listed by number first.
+links_menu() {
+    local i n=${#LINKS[@]} w u
+    (( n == 1 )) && { link_show "${LINKS[0]}"; return; }
+    while (( n )); do
+        redraw
+        local_header "Links" "[Q] Back"
+        list_width_to w
+        for (( i = 0; i < n; i++ )); do
+            u=${LINKS[i]}
+            (( ${#u} + 4 > w )) && u="${u:0:w-7}..."
+            printf '%2d) %s\n' "$((i + 1))" "$u"
+        done
+        echo
+        menu_key "> " "$(digit_keys "$n")Qq" "1-$n: show that link and its QR code   Q: back" local || return 1
+        case $MKEY in
+            [Qq]) return 0 ;;
+            [1-9]) read_num "$n" && link_show "${LINKS[NUM - 1]}" ;;
+        esac
+    done
+}
+
+# One link as text, cut hard to the width so all of it shows, and R for a QR code when
+# qrencode is there.
+link_show() { # link_show <url>
+    local url=$1 w i qr=0
+    type -P qrencode >/dev/null && qr=1
+    redraw
+    local_header "Link"
+    term_width_to w
+    for (( i = 0; i < ${#url}; i += w )); do printf '%s\n' "${url:i:w}"; done
+    echo
+    if (( qr )); then paint_bar "[R] QR code  [Any key] Back"; else paint_bar "[Any key] Back"; fi
+    echo
+    read_key_raw || return 1
+    (( qr )) && [[ $MKEY == [Rr] ]] && qr_show "$url"
+    return 0
+}
+
+# The QR code of <url> on its own screen with the link below. qrencode gets the URL as one
+# argument after --. Nothing is drawn unless it succeeds and the code fits the terminal.
+qr_show() { # qr_show <url>
+    local LC_ALL=C.UTF-8 out rows cols w i line
+    local -a qr=()
+    redraw
+    out=$(qrencode -t UTF8 -m 2 -- "$1" 2>/dev/null) || out=
+    mapfile -t qr <<< "$out"
+    rows=${TERM_SIZE%% *}; [[ $rows =~ ^[0-9]+$ ]] || rows=24
+    list_width_to cols; term_width_to w
+    if [[ -z $out ]]; then
+        echo "No QR code could be made of this link."
+    elif (( ${#qr[@]} + (${#1} + w - 1) / w + 1 > rows || ${#qr[0]} > cols )); then
+        echo "The QR code for this link does not fit a ${cols}x$rows screen."
+        echo "Make the window bigger, or copy the link text."
+    else
+        for line in "${qr[@]}"; do printf '%s%s%s\n' "${C_SUBJ:-}" "$line" "${C_RST:-}"; done
+        for (( i = 0; i < ${#1}; i += w )); do printf '%s\n' "${1:i:w}"; done
+    fi
+    paint_bar "[Any key] Back"; echo
+    read_key_raw || true
 }
 
 # The text in the full-screen editor (it may stay empty), then art_menu. <dir> is an
@@ -3387,6 +3491,12 @@ G: the art as a .ans file  Q: back"
     fi
     cmds+="X) Export thread   "; keys+=Xx; hint="${hint%  Q: back}
 X: export thread  Q: back"
+    local ma_body
+    body_to ma_body "$f"
+    if links_find 1 "$ma_body"; then
+        cmds+="O) Links (${#LINKS[@]})   "; keys+=Oo; hint="${hint%  Q: back}
+O: links and QR codes  Q: back"
+    fi
     if (( n > 1 )); then
         keys+="Nn Pp#"
         hint="Space: next  P: previous  #: go to mail
@@ -3424,6 +3534,7 @@ $hint"
         [Dd]) mail_delete "$f"; return 6 ;;
         [Xx]) mail_export "$f"; return 2 ;;
         [Gg]) art_export "$f"; return 2 ;;
+        [Oo]) links_menu || return 1; return 2 ;;
     esac
     return 0
 }
@@ -3864,6 +3975,11 @@ file_view() { # file_view <row from files_rows>
         echo "scp -O -P $BBS_PUBLIC_PORT $login@$BBS_PUBLIC_HOST:$name ."
         echo
         keys=Qq
+        printf -v line '%s\n' "${descs[@]}"
+        if links_find 0 "$line"; then
+            keys+=Oo
+            keyline "O) Links (${#LINKS[@]})"
+        fi
         if (( pending )); then
             echo "Removal requested. The file goes away within a minute."
             keyline "Q) Back"
@@ -3879,9 +3995,11 @@ file_view() { # file_view <row from files_rows>
         fi
         menu_key "> " "$keys" "D: download through your browser
 F: flag it, so a D in the list takes it   Q: back
-E: describe   T: tags   M: move to another area   R: remove (uploader and sysops)" local || return 1
+E: describe   T: tags   M: move to another area   R: remove (uploader and sysops)
+O: links and QR codes" local || return 1
         case $MKEY in
             [Qq]) return 0 ;;
+            [Oo]) links_menu || return 1 ;;
             [Dd])
                 echo
                 xfer_download "$id" || return 1
@@ -5126,23 +5244,30 @@ wall_menu() {
         fi
         start=$(( page * WALL_PAGE ))
         term_width_to width
+        local wall_text="" body oline="" keys="NnRrQq " ohelp=""
         for (( i = start; i < start + WALL_PAGE && i < ${#newest[@]}; i++ )); do
             wall_entry "${newest[i]}" "$width"
             echo
+            body_to body "${newest[i]}"; wall_text+=$body$'\n'
         done
+        # Greetings are shown plain, so their |NN stays as text.
+        # O on a line of its own: the bar is full at 40 columns.
+        links_find 0 "$wall_text" && { oline="O) Links (${#LINKS[@]})"; keys+=Oo; ohelp=$'\nO: links and QR codes'; }
         if (( ${#newest[@]} > 0 )); then
             echo
         fi
         echo "Page $((page + 1)) of $pages"
+        [[ -n $oline ]] && keyline "$oline"
         paint_bar "[Space] Next N) Write R) Read Q) Back"; echo
-        menu_key "> " "NnRrQq " "N: write a greeting   R: mark read
-[Space]: next page   Q: back
+        menu_key "> " "$keys" "N: write a greeting   R: mark read
+[Space]: next page   Q: back$ohelp
 B M P W: jump   G: log out" || { nav_req=quit; return; }
         nav_key "$MKEY" && return
         case $MKEY in
             [Qq]) return ;;
             [Nn]) wall_write ;;
             [Rr]) read_confirm "Mark the Wall read? [y/N] " && seen_set wall >/dev/null ;;
+            [Oo]) links_menu || { nav_req=quit; return; } ;;
             ' ') page=$(( (page + 1) % pages )) ;;
         esac
         [[ -n $nav_req ]] && return

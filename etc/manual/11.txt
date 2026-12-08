@@ -25,5 +25,7 @@ flagged it, a * means it is new.
 
 S and N also work from the list of areas. Opening your own file gives four
 more keys: E describe, T tags, M move to another area, R remove it.
+A file with a web link in its description has O, which shows the link
+and, with R, a QR code of it.
 
 Next: how to download (12) and upload (13).

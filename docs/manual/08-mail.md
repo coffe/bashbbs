@@ -18,7 +18,8 @@ outside (see below).
 - R replies. Answer Y to "Quote?" and the message starts as "> " lines:
   write your answers between them.
 - Sent: a copy of everything you sent is kept.
-- In an open message, S saves it to the Archive.
+- In an open message, S saves it to the Archive. O lists its web links,
+  and R shows the one you pick as a QR code (as on the boards).
 - /cancel stops at any prompt (in the editor: Ctrl-C, then A).
 
 Netmail: write to someone on fsxNet or another net of the Echo areas as
