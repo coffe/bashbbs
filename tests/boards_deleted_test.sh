@@ -88,9 +88,12 @@ check "other board: only its active post"            eq "$(ids chat)" "c2 "
 check "a board without posts lists nothing"          eq "$(lib visible_posts nosuch)" ""
 
 # 2. What's New: deleted posts are not new activity.
-check "new since T0: 7 active posts, no deleted, no news" eq "$(lib new_board_posts "$T0")" 7
-check "new since T0+100: only the active ones after it" eq "$(lib new_board_posts $((T0 + 100)))" 2
-check "news board is still not counted" eq "$(lib new_board_posts $((T0 + 250)))" 0
+# new_posts <floor>: the welcome screen's board count (unread_refresh) with that floor.
+# shellcheck disable=SC2034  # read by unread_refresh in lib/menu.sh
+new_posts() { BOARDS_SINCE=$1 UNREAD_STALE=1; unread_refresh; echo $((UNREAD_NPUB + UNREAD_NPRIV)); }
+check "new since T0: 7 active posts, no deleted, no news" eq "$(lib new_posts "$T0")" 7
+check "new since T0+100: only the active ones after it" eq "$(lib new_posts $((T0 + 100)))" 2
+check "news board is still not counted" eq "$(lib new_posts $((T0 + 250)))" 0
 
 # 3. Soft delete is untouched: no file changed, none removed (Msgid, Parent included).
 check "no file on disk changed or removed" eq "$(snapshot)" "$before"

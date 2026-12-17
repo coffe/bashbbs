@@ -1,6 +1,6 @@
 #!/bin/bash
-# Inherited unread marks: a gold * on a board row with a new thread, on Public/Private
-# boards when one of their boards has one, and on Boards in the main menu. Own posts do
+# Unread marks: New and Total columns on each board row, a gold * on Public/Private
+# boards when one of their boards has something new, and on Boards in the main menu. Own posts do
 # not count, a read thread clears the mark, boards the user cannot see are not scanned
 # (a 000 directory here), and redraws do not rescan (only a new visit does).
 # Everything uses a temporary BBS_ROOT. Usage: tests/unread_marks_test.sh [logfile]
@@ -71,18 +71,44 @@ awk_cache_test() {
     echo "general n1 1500000999" >> "$READ_FILE"
     UNREAD_STALE=1; unread_refresh; echo "marks=$(n) general=${UNREAD[general]:-0}"
 }
-# unread_boards (one awk for all boards) against the per-board board_threads it replaced.
+# unread_boards (one awk for all boards) against the per-board board_threads it replaced:
+# the boards with new posts must be the boards with a new thread, and the total the active
+# posts visible_posts lists.
 parity() {
-    local b f old="" new
+    local b f old="" new="" tot_old="" tot_new="" n row nn tot
     local -a posts=()
-    for b in "$@"; do board_threads "$b" "$SEEN_PREV" | grep -q $'\t1$' && old+="$b "; done
+    for b in "$@"; do
+        board_threads "$b" "$SEEN_PREV" | grep -q $'\t1$' && old+="$b "
+        n=0
+        while IFS= read -r f; do hdr_read "$f"; [[ -z ${HDR[Deleted]-} ]] && n=$((n + 1)); done < <(visible_posts "$b")
+        (( n )) && tot_old+="$b:$n "
+    done
     for b in "$@"; do for f in "$BBS_ROOT/boards/$b"/*.msg; do [[ -f $f && ! -L $f ]] && posts+=("$b"$'\t'"$f"); done; done
-    new=$( ((${#posts[@]})) && printf '%s\n' "${posts[@]}" | unread_boards | tr '\n' ' ')
-    echo "old=[$old] new=[$new]"
-    [[ $old == "$new" ]]
+    while IFS=$'\t' read -r b nn tot; do
+        (( nn )) && new+="$b "
+        (( tot )) && tot_new+="$b:$tot "
+    done < <( ((${#posts[@]})) && printf '%s\n' "${posts[@]}" | unread_boards)
+    echo "old=[$old] new=[$new] total old=[$tot_old] new=[$tot_new]"
+    [[ $old == "$new" && $tot_old == "$tot_new" ]]
+}
+# The board list on a <cols>-wide screen, as plain text.
+wide() { TERM_SIZE="30 $1"; printf q | board_menu public; }
+# New counts posts, not threads: two new replies in one thread are 2.
+count_test() {
+    printf 'Msgid: n2\nAuthor: bbs-bob\nParent: n1\nSubject: r\n\nb\n' > "$BBS_ROOT/boards/general/1500000250-n2.msg"
+    printf 'Msgid: n3\nAuthor: bbs-carol\nParent: n1\nSubject: r\n\nb\n' > "$BBS_ROOT/boards/general/1500000260-n3.msg"
+    printf 'Msgid: n4\nAuthor: bbs-alice\nParent: n1\nSubject: r\n\nb\n' > "$BBS_ROOT/boards/general/1500000270-n4.msg"
+    UNREAD_STALE=1; unread_refresh
+    echo "general=${UNREAD[general]-} total=${UNREAD_TOT[general]-} npub=$UNREAD_NPUB npriv=$UNREAD_NPRIV"
+    read_mark_save general n1 1500000255
+    UNREAD_STALE=1; unread_refresh
+    echo "after-mark general=${UNREAD[general]-}"
+    rm -f "$BBS_ROOT"/boards/general/15000002[567]0-n[234].msg "$READ_FILE"
 }
 EOF
 
+# widest <text>: the longest line.
+widest() { awk '{ if (length($0) > m) m = length($0) } END { print m + 0 }'; }
 lib() { ( export BBS_ROOT="$root" HOME="$root/home" BASHBBS_TEST=1 BASHBBS_TEST_ID=bbs-alice TERM=dumb \
           BASHBBS_SEEN_PREV="$SEEN" BASHBBS_COLOR=0 COLUMNS=80
           source "$here/lib/menu.sh"; source "$helpers"; "$@" ); }
@@ -98,9 +124,22 @@ check "scan: board the viewer cannot see is not scanned" not has "$out" "secret"
 check "boards: Public boards row shows *" has "$(printf 'q' | lib boards_home)" "Public boards *"
 check "boards: Private boards row shows *" has "$(printf 'q' | lib boards_home)" "Private boards *"
 check "main: Boards row shows *" has "$(printf '1' | lib main_menu)" "Boards *"
-check "board list: The Pub row shows *" has "$(printf 'q' | lib board_menu public)" "The Pub *"
-check "board list: Shared News (own post only) shows no *" not has "$(printf 'q' | lib board_menu public)" "Shared News *"
-check "board list: What's up?! (old only) shows no *" not has "$(printf 'q' | lib board_menu public)" "What's up?! *"
+out=$(printf 'q' | lib board_menu public)
+check "board list: New and Total header" grep -qE '^ +New  Total$' <<< "$out"
+check "board list: The Pub row shows 1 new of 2" grep -qE '^1\) The Pub +1 +2$' <<< "$out"
+check "board list: Shared News (own post only) shows 0 new of 1" grep -qE '^[0-9]\) Shared News +0 +1$' <<< "$out"
+check "board list: What's up?! (old only) shows 0 new of 1" grep -qE "^[0-9]\\) What's up\\?! +0 +1$" <<< "$out"
+check "board list: no row reaches the last column (80)" not grep -qE '^.{80}' <<< "$out"
+check "board list: 120 columns, no banner: rows end at column 79" eq "$(lib wide 120 | grep -E '^( +New|[0-9]\))' | widest)" 79
+mkdir -p "$root/etc"; printf '%s\n' "$(printf '=%.0s' {1..60})" > "$root/etc/boards.txt"
+out=$(lib wide 100)
+check "board list: banner 60 wide on 100 columns: shown" grep -qxE '={60}' <<< "$out"
+check "board list: banner 60 wide: rows end at the banner's edge" eq "$(grep -E '^( +New|[0-9]\))' <<< "$out" | widest)" 60
+check "board list: banner wider than the screen: rows end before the last column" eq "$(lib wide 50 | grep -E '^( +New|[0-9]\))' | widest)" 49
+rm -f "$root/etc/boards.txt"
+out=$(lib count_test)
+check "count: new counts posts, not own (3 new of 5 in The Pub)" has "$out" "general=3 total=5 npub=3 npriv=1"
+check "count: a read mark leaves only the later posts new" has "$out" "after-mark general=1"
 
 # 3. Read state: reading the new thread clears its mark; the parent only follows the rest.
 lib read_mark_save general n1 "$((T0 + 200))"

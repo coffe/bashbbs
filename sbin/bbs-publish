@@ -545,11 +545,13 @@ reply_notify() { # reply_notify <board> <parent msgid> <replier account> <new po
         printf 'From: %s@%s\n' "${replier#bbs-}" "$dom"
         printf 'To: %s@%s\n' "$author" "$dom"
         printf 'Subject: Reply on %s: %s\n' "$title" "$subj"
+        # B in the mail view opens this reply in its thread (lib/menu.sh mail_actions).
+        printf 'X-BBS-Board: %s\nX-BBS-Msgid: %s\n' "$board" "$(hdr_get "$post" Msgid)"
         printf 'MIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\n\n'
         printf '%s replied to your post "%s" on %s:\n\n' "${replier#bbs-}" "$subj" "$title"
         # an ANSI art block as one line, as quote_lines in menu.sh does
         sed '1,/^$/d' "$post" | awk '/^\[ANSI [0-9]+x[0-9]+\]$/ { print "[ANSI art]"; a = 1; next } a && $0 == "[/ANSI]" { a = 0; next } !a' | head -n 10
-        printf '\nRead it: B) Boards \xe2\x86\x92 %s\n' "$title"
+        printf '\nRead it: press B to open the thread on %s\n' "$title"
     } > "$tmp"
     # The recipient is on the command line, not taken from a header; -f is the replier.
     /usr/bin/env -i "$sendmail" -i -f "$replier" "$acct" < "$tmp" || true

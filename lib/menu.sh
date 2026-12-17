@@ -24,7 +24,8 @@ sendmail=/usr/sbin/sendmail
 # Tests set it with BASHBBS_SEEN_PREV.
 SEEN_PREV=""
 [[ -n ${BASHBBS_TEST:-} ]] && SEEN_PREV=${BASHBBS_SEEN_PREV:-}
-# Boards count as new from the later of SEEN_PREV and boards= in ~/.bashbbs-seen (R) All read).
+# Boards count as new from boardfloor= in ~/.bashbbs-seen (welcome_screen), not from the last
+# login: a post stays new until its thread is read (~/.bashbbs-read) or R) All read moves the floor.
 BOARDS_SINCE=$SEEN_PREV
 
 # Strip control characters (ESC, CR, BEL, ...) from text shown to the user.
@@ -1156,6 +1157,37 @@ menu_item() { # menu_item <key> <label> [description] [suffix]
     echo
 }
 
+# One board row with New and Total columns at the right edge (board_row_width_to), as the
+# News sections: the label (from 50 columns "label - description", as menu_item) is cut or
+# padded to fill the line. New is in the accent colour when there is something new.
+board_row() { # board_row <key> <label> <description> <new> <total>
+    local k=$1 text=$2 width room nn pad
+    board_row_width_to width
+    [[ -n $3 ]] && (( width >= 49 )) && printf -v text '%-18s - %s' "$2" "$3"
+    room=$(( width - ${#k} - 2 - 13 ))
+    list_fit_to text "$room" "$text"
+    # shortcut: pads by characters, so a wide character (emoji, CJK) shifts the numbers a column
+    local LC_ALL=C.UTF-8   # ${#text} in characters
+    pad=$(( room - ${#text} ))
+    (( pad > 0 )) || pad=0
+    printf -v nn '%5d' "$4"
+    (( $4 > 0 )) && paint_v nn ACC "$nn"
+    printf '%s %s%*s %s %6d\n' "$(paint KEY "$k)")" "$text" "$pad" "" "$nn" "$5"
+}
+# The header over board_row: New and Total right-aligned to the line.
+board_row_head() { local width; board_row_width_to width; printf '%*s\n' "$width" "  New  Total"; }
+# Where board rows end: inside the banner art when there is one, at most 79 columns, and
+# never in the last column of the screen (some clients wrap there).
+board_row_width_to() { # board_row_width_to <var>
+    local brw
+    list_width_to brw
+    brw=$(( brw - 1 ))
+    (( brw > 79 )) && brw=79
+    # a banner narrower than a 40-column screen would leave no room for the label
+    [[ ${BANNER_W-} =~ ^[0-9]+$ ]] && (( BANNER_W >= 39 && BANNER_W < brw )) && brw=$BANNER_W
+    printf -v "$1" '%s' "$brw"
+}
+
 # First line of boards/<name>/.desc. Private boards without one get a standard text.
 board_desc() { # board_desc <name>
     local line="" f=$BBS_ROOT/boards/$1/.desc
@@ -1253,13 +1285,15 @@ board_lists() { # board_lists <public array> <private array> <fido array>
 # that list, the read marks, the login time or the board kinds changed since the last scan,
 # the unread_boards awk: on a Pi Zero a test per file cost ~0.4 s and the awk ~0.2 s.
 UNREAD_STALE=1 UNREAD_PUB=0 UNREAD_PRIV=0 UNREAD_FIDO=0 UNREAD_KEY="" UNREAD_HIT=""
-declare -A UNREAD=()
+# New posts by kind: public and private boards, echo areas (the welcome screen).
+UNREAD_NPUB=0 UNREAD_NPRIV=0 UNREAD_NFIDO=0
+declare -A UNREAD=() UNREAD_TOT=()
 unread_refresh() {
-    local b kind kinds="" data="" marks="" key
+    local b kind kinds="" data="" marks="" key row nn tot
     local -a list=() dirs=() hit=() u_pub=() u_priv=() u_fid=()
     local -A kind_of=()
     [[ $UNREAD_STALE == 1 ]] || return 0
-    UNREAD=() UNREAD_PUB=0 UNREAD_PRIV=0 UNREAD_FIDO=0
+    UNREAD=() UNREAD_TOT=() UNREAD_PUB=0 UNREAD_PRIV=0 UNREAD_FIDO=0 UNREAD_NPUB=0 UNREAD_NPRIV=0 UNREAD_NFIDO=0
     board_lists u_pub u_priv u_fid
     for kind in public private fido; do
         case $kind in public) list=("${u_pub[@]}") ;; private) list=("${u_priv[@]}") ;; *) list=("${u_fid[@]}") ;; esac
@@ -1279,15 +1313,25 @@ unread_refresh() {
         UNREAD_KEY=$key
     fi
     [[ -n $UNREAD_HIT ]] && mapfile -t hit <<< "$UNREAD_HIT"
-    for b in "${hit[@]}"; do
+    for row in "${hit[@]}"; do
+        IFS=$'\t' read -r b nn tot <<< "$row"
         b=${b##*/}
-        UNREAD[$b]=1
-        case ${kind_of[$b]-} in public) UNREAD_PUB=1 ;; private) UNREAD_PRIV=1 ;; fido) UNREAD_FIDO=1 ;; esac
+        [[ $nn =~ ^[0-9]+$ && $tot =~ ^[0-9]+$ ]] || continue
+        UNREAD_TOT[$b]=$tot
+        (( nn )) || continue
+        UNREAD[$b]=$nn   # set only when there is something new: callers test -n
+        case ${kind_of[$b]-} in
+            public) UNREAD_PUB=1 UNREAD_NPUB=$((UNREAD_NPUB + nn)) ;;
+            private) UNREAD_PRIV=1 UNREAD_NPRIV=$((UNREAD_NPRIV + nn)) ;;
+            fido) UNREAD_FIDO=1 UNREAD_NFIDO=$((UNREAD_NFIDO + nn)) ;;
+        esac
     done
     UNREAD_STALE=0
 }
 
-# The boards that have a thread with a new post, one name per line. Input "<board>\t<file>",
+# New and total posts per board: "<board>\t<new>\t<total>", one line per board in the input.
+# New: active posts by someone else, newer than both BOARDS_SINCE and their thread's read
+# mark. Total: active posts. Input "<board>\t<file>",
 # grouped by board, in visible_posts file order. One awk for every board at once: it was a
 # board_threads pipeline per board, about five forks each on a Pi Zero. The rules are the
 # same as visible_posts + board_threads (tests/unread_marks_test.sh compares the two).
@@ -1295,7 +1339,7 @@ unread_boards() {
     ftn_load
     awk -F'\t' -v since="$BOARDS_SINCE" -v me="${me:-}" -v marks="$READ_FILE" -v ftn="$FTN_RE" '
         function hdr(line) { sub(/\r$/, "", line); return substr(line, index(line, ":") + 2) }
-        function scan(   i, j, k, m, step, th) {
+        function scan(   i, j, k, m, step, th, nn, tot) {
             # visible_posts: active posts plus their ancestors.
             split("", keep)
             for (i = 1; i <= n; i++) if (!del[i]) {
@@ -1311,15 +1355,19 @@ unread_boards() {
                 m++; id2[m] = id[i]; par2[m] = par[i]; del2[m] = del[i]; au2[m] = au[i]; ep2[m] = ep[i]
                 if (id2[m] != "") at2[id2[m]] = m
             }
-            # board_threads: new = a post by someone else, newer than the login and the thread mark.
+            # board_threads: new = a post by someone else, newer than the floor and the thread mark.
+            nn = 0; tot = 0
             for (i = 1; i <= m; i++) {
-                if (del2[i] || (me != "" && au2[i] == me)) continue
+                if (del2[i]) continue
+                tot++
+                if (me != "" && au2[i] == me) continue
                 j = i
                 for (step = 0; step < 1000 && par2[j] != "" && (par2[j] in at2) && at2[par2[j]] != j; step++) j = at2[par2[j]]
                 th = since; k = cur SUBSEP id2[j]
                 if (k in mark) { if (th == "" || mark[k] + 0 > th + 0) th = mark[k] }
-                if (th != "" && ep2[i] + 0 > th + 0) { print cur; return }
+                if (th != "" && ep2[i] + 0 > th + 0) nn++
             }
+            printf "%s\t%d\t%d\n", cur, nn, tot
         }
         BEGIN {
             # ~/.bashbbs-read: "<board> <root-msgid> <epoch>"; bad lines are ignored.
@@ -1346,7 +1394,7 @@ unread_boards() {
         END { if (n) scan() }'
 }
 
-# Set <key>=<epoch now> in ~/.bashbbs-seen, keeping the other lines (login=, boards=, wall=).
+# Set <key>=<epoch now> in ~/.bashbbs-seen, keeping the other lines (login=, boardfloor=, wall=).
 seen_set() { # seen_set <key> [epoch]: prints the epoch (default now)
     local f=$HOME/.bashbbs-seen now=${2:-} rest
     [[ $now =~ ^[0-9]+$ ]] || now=$(date +%s)
@@ -1358,7 +1406,7 @@ seen_set() { # seen_set <key> [epoch]: prints the epoch (default now)
 # R) All read: every post on every board counts as read, now and at later logins.
 boards_all_read() {
     read_confirm "Mark all boards read? [y/N] " || return 0
-    BOARDS_SINCE=$(seen_set boards)
+    BOARDS_SINCE=$(seen_set boardfloor)
     UNREAD_STALE=1
 }
 
@@ -1415,12 +1463,13 @@ board_menu() { # board_menu [public|private|fido]
             k=""
         fi
         local i=1
+        (( ${#boards[@]} + ${#bykey[@]} )) && board_row_head
         # shortcut: one flat page; past ~15 echoes it needs paging or a split per network
         for b in "${boards[@]}"; do
             if [[ $kind == fido ]]; then
-                menu_item "$i" "${b^^}" "$(board_desc "$b")" "$( [[ -n ${UNREAD[$b]:-} ]] && echo '*')"
+                board_row "$i" "${b^^}" "$(board_desc "$b")" "${UNREAD[$b]:-0}" "${UNREAD_TOT[$b]:-0}"
             else
-                menu_item "$i" "$(board_label "$b")" "" "$( [[ -n ${UNREAD[$b]:-} ]] && echo '*')"
+                board_row "$i" "$(board_label "$b")" "" "${UNREAD[$b]:-0}" "${UNREAD_TOT[$b]:-0}"
             fi
             i=$((i + 1))
         done
@@ -1429,7 +1478,7 @@ board_menu() { # board_menu [public|private|fido]
         if (( ${#bykey[@]} )); then
             for k in $(printf '%s\n' "${!bykey[@]}" | sort); do
                 b=${bykey[$k]}
-                menu_item "$k" "$(board_label "$b")" "" "$( [[ -n ${UNREAD[$b]:-} ]] && echo '*')"
+                board_row "$k" "$(board_label "$b")" "" "${UNREAD[$b]:-0}" "${UNREAD_TOT[$b]:-0}"
             done
             echo
             k=$(printf '%s' "${!bykey[@]}" | tr -d ' ')
@@ -1945,9 +1994,26 @@ thread_view() { # thread_view <board> <root-file>
     return $rc
 }
 
+# Open a board post in its thread, at that post (B on a reply mail). The root is found by
+# following Parent upwards, as board_threads does. Returns 1 at end of input.
+post_open() { # post_open <board> <file>
+    local f=$2 p step
+    local -a hits
+    for (( step = 0; step < 1000; step++ )); do
+        hdr_read "$f"; p=${HDR[Parent]-}
+        [[ $p =~ $READ_ID_RE ]] || break
+        hits=("$BBS_ROOT/boards/$1"/*-"$p".msg)
+        (( ${#hits[@]} == 1 )) && [[ -f ${hits[0]} && ! -L ${hits[0]} && ${hits[0]} != "$f" ]] || break
+        f=${hits[0]}
+    done
+    TV_START=$2
+    thread_view "$1" "$f"
+}
+
 _thread_view() {
-    local board=$1 root=$2 f i k=0 n rc id p pid at date author width head ep label
+    local board=$1 root=$2 f i k=0 n rc id p pid at date author width head ep label start=${TV_START-}
     local -a files=() ids=() dels=()
+    TV_START=""
     mapfile -t files < <(board_threads "$board" "$BOARDS_SINCE" "$root")
     n=${#files[@]}
     (( n )) || return 0
@@ -1958,6 +2024,10 @@ _thread_view() {
             ep=${files[i]##*/}; ep=${ep%%-*}
             [[ -z ${dels[i]} && $ep =~ ^[0-9]+$ ]] && (( 10#$ep > TV_TH )) && { k=$i; break; }
         done
+    fi
+    # Opened from a reply mail: start at that post.
+    if [[ -n $start ]]; then
+        for (( i = 0; i < n; i++ )); do [[ ${files[i]} == "$start" ]] && { k=$i; break; }; done
     fi
     label=$(board_label "$board")
     while true; do
@@ -3491,6 +3561,18 @@ mail_actions() { # mail_actions <folder> <file> [n]
     fi
     if [[ $folder == Inbox || $folder == Archive ]] && is_netmail "$from"; then
         cmds="${cmds/D) /B) Book   D) }"; keys+=Bb; hint="B: add to book  $hint"
+    else
+        # A reply notice (sbin/bbs-publish reply_notify) names the reply; B opens its thread.
+        # The post must be readable: a private board the user left shows no B.
+        local th_board=${HDR[X-BBS-Board]-} th_id=${HDR[X-BBS-Msgid]-} th_file=""
+        if [[ $folder == Inbox || $folder == Archive ]] && [[ $th_board =~ $READ_BOARD_RE && $th_id =~ ^[0-9a-f-]{36}$ ]]; then
+            local -a th_hits=("$BBS_ROOT/boards/$th_board"/*-"$th_id".msg)
+            (( ${#th_hits[@]} == 1 )) && [[ -f ${th_hits[0]} && ! -L ${th_hits[0]} && -r ${th_hits[0]} ]] && th_file=${th_hits[0]}
+        fi
+        if [[ -n $th_file ]]; then
+            cmds="B) Thread   $cmds"; keys+=Bb; hint="B: open the thread
+$hint"
+        fi
     fi
     # A netmail with ANSI art carries the original (bbs-fido toss_netmail); A as on the boards.
     if [[ -n $ansi ]]; then
@@ -3539,7 +3621,8 @@ $hint"
              read_key_raw || return 1
              [[ $MKEY == [1-9] ]] && read_num "$n" || return 2
              TV_GOTO=$NUM; return 5 ;;
-        [Bb]) book_save "${from%@*}" "${from##*@}"; return 2 ;;
+        [Bb]) if [[ -n ${th_file-} ]]; then post_open "$th_board" "$th_file" || return 1; return 2; fi
+              book_save "${from%@*}" "${from##*@}"; return 2 ;;
         [Rr]) mail_reply "$f"; return 6 ;;
         [Ss]) mail_archive "$f"; return 6 ;;
         [Aa]) view_ansi_mail "$f"; return 2 ;;
@@ -3723,10 +3806,14 @@ files_size_to() { # files_size_to <var> <bytes>
 
 # A screen header with art above it: the top bar, etc/<name>.txt, then "== <title> ==".
 # Without the art file (or when it is too big or too wide) it is a plain screen_header.
+# BANNER_W: the width of the art just drawn, empty without art (board_row keeps inside it).
+BANNER_W=""
 banner_header() { # banner_header <name> <title> [bar text]
-    local f=$BBS_ROOT/etc/$1.txt
+    local f=$BBS_ROOT/etc/$1.txt w=""
+    BANNER_W=""
     if [[ -f $f && ! -L $f && -r $f ]] && (( $(stat -c %s "$f") <= ADS_MAX_BYTES )) \
-        && (( $(intro_width "$f") <= $(list_width) )); then
+        && w=$(intro_width "$f") && (( w <= $(list_width) )); then
+        BANNER_W=$w
         top_bar "[?] Help${3:+  $3}"
         printf '%s' "$C_HEAD"   # the same purple as the piewpiew art
         art_cat "$f"
@@ -5541,36 +5628,10 @@ ad_run() {
 }
 
 # ---- What's new: summary at login -------------------------------------------
-# The counts are new since the previous login. Nothing is marked as read.
+# Wall and mail counts are new since the previous login; board counts are unread posts
+# (unread_refresh). Nothing is marked as read.
 # The last login is kept in ~/.bashbbs-seen as login=<epoch>. Only counts are
 # shown, never subjects or names. News has its own menu and is not counted.
-
-# Board posts newer than <since>, deleted ones not counted. The file name starts
-# with the publish epoch. With "fido" only the fsxNet boards count, otherwise they don't.
-new_board_posts() { # new_board_posts <since> [fido]
-    local since=$1 want=${2:-} b f pre n=0
-    for b in "$BBS_ROOT"/boards/*/; do
-        b=${b%/}
-        # No basename forks here: this runs at every login, and each fork costs on a Pi Zero.
-        [[ ${b##*/} == news ]] && continue
-        # Same visibility rule as board_menu: private boards stay hidden.
-        [[ -d $b && ! -L $b && -r $b && -x $b ]] || continue
-        if is_fido "${b##*/}"; then
-            [[ $want == fido ]] && feature_on fido || continue
-        else
-            [[ -z $want ]] || continue
-        fi
-        for f in "$b"/*.msg; do
-            [[ -f $f && ! -L $f ]] || continue
-            pre=${f##*/}; pre=${pre%%-*}
-            [[ $pre =~ ^[0-9]+$ ]] && (( 10#$pre > since )) || continue
-            # A deleted post is a stub, not new activity.
-            hdr_read "$f"
-            [[ -z ${HDR[Deleted]-} ]] && n=$((n + 1))
-        done
-    done
-    printf '%d' "$n"
-}
 
 # Wall greetings newer than <since>. The file name starts with date +%s%N.
 new_wall_greetings() { # new_wall_greetings <since>
@@ -5977,13 +6038,22 @@ welcome_screen() {
     prev=$(sed -n 's/^login=//p' "$seen" 2>/dev/null | head -n 1)
     [[ $prev =~ ^[0-9]+$ ]] || prev=""
     SEEN_PREV=$prev   # the thread list marks posts newer than this
-    # boards= and wall= (R) All read) raise the baseline for their own counts.
+    # wall= (R) All read) raises the baseline for the Wall count.
     local bfloor wfloor wprev=$prev
-    bfloor=$(sed -n 's/^boards=//p' "$seen" 2>/dev/null | head -n 1)
     wfloor=$(sed -n 's/^wall=//p' "$seen" 2>/dev/null | head -n 1)
-    BOARDS_SINCE=$prev
-    [[ -n $prev && $bfloor =~ ^[0-9]+$ ]] && (( bfloor > prev )) && BOARDS_SINCE=$bfloor
     [[ -n $prev && $wfloor =~ ^[0-9]+$ ]] && (( wfloor > prev )) && wprev=$wfloor
+    # Boards: boardfloor= is fixed; only R) All read moves it. It is set once, from the last
+    # login or the older boards= (R before boardfloor= existed), so nothing new is lost or
+    # gained at the switch; at a first visit from now, so nothing counts as new.
+    bfloor=$(sed -n 's/^boardfloor=//p' "$seen" 2>/dev/null | head -n 1)
+    if [[ ! $bfloor =~ ^[0-9]+$ ]]; then
+        bfloor=$(sed -n 's/^boards=//p' "$seen" 2>/dev/null | head -n 1)
+        if [[ -z $prev ]]; then bfloor=""
+        elif [[ ! $bfloor =~ ^[0-9]+$ ]] || (( bfloor < prev )); then bfloor=$prev
+        fi
+        bfloor=$(seen_set boardfloor "$bfloor")
+    fi
+    BOARDS_SINCE=$bfloor
     seen_set login >/dev/null
     local callno; callno=$(caller_number)
     caller_queue
@@ -5998,8 +6068,10 @@ welcome_screen() {
             echo "Last login: $(local_time "@$prev")"
             echo
             echo "  $(count_text "$(mail_unread)" "unread private message" "unread private messages")"
-            echo "  $(count_text "$(new_board_posts "$BOARDS_SINCE")" "new post" "new posts") on Public boards"
-            ! feature_on fido || echo "  $(count_text "$(new_board_posts "$BOARDS_SINCE" fido)" "new post" "new posts") in Echo areas"
+            # The same counts as the board lists: unread until read, not since the last login.
+            UNREAD_STALE=1; unread_refresh
+            echo "  $(count_text "$((UNREAD_NPUB + UNREAD_NPRIV))" "new post" "new posts") on Public boards"
+            ! feature_on fido || echo "  $(count_text "$UNREAD_NFIDO" "new post" "new posts") in Echo areas"
             ! feature_on wall || echo "  $(count_text "$(new_wall_greetings "$wprev")" "new greeting" "new greetings") on the Wall"
         else
             echo "First visit. Welcome to BashBBS."

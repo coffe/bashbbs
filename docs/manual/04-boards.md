@@ -41,8 +41,10 @@ Reading and writing:
   A long link becomes a short bbs.piewpiew.se/n.cgi/l... link under the
   code, easy to type; it leads to the same page. Private boards keep the
   link itself.
-- A * marks a board or thread with posts you have not read. R in the
-  board list marks every board read, also at your next login.
+- The board list shows two numbers for each board: New (posts you have
+  not read) and Total. A * marks a thread with posts you have not read.
+  New posts stay new until you read them, even if you log in again first.
+  R in the board list marks every board read.
 - A shows the colour original of an ANSI ad from an echo. It is drawn for
   80 columns; the post text is the readable version on a narrow screen.
 - Colour codes from other BBS programs, like |14 for yellow (pipe codes),

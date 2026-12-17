@@ -1,6 +1,6 @@
 #!/bin/bash
 # What's new (1.3.1): the welcome screen after login. Counts of unread private
-# messages, new Public board posts and new Wall greetings, the last login time,
+# messages, unread board posts (from boardfloor=, not the last login) and new Wall greetings, the last login time,
 # navigation keys and the real 40/80-column width. Nothing is marked as read.
 # Must run as a normal user: a private board is hidden with chmod 000.
 # Usage: tests/whats_new_test.sh [logfile]   (full log in the file; the screen
@@ -67,6 +67,7 @@ welcome "" "$root/first.txt"
 check "first visit: greeting shown" grep -qx 'First visit. Welcome to BashBBS.' "$root/first.txt"
 check "first visit: no board or wall counts" not grep -q 'new post' "$root/first.txt"
 check "first visit: login file created, mode 600" eq "$(stat -c %a "$home/.bashbbs-seen")" 600
+check "first visit: board floor is now (nothing older counts as new)" test "$(sed -n 's/^boardfloor=//p' "$home/.bashbbs-seen")" -gt "$((T0 + 600))"
 
 # 2. Later login: counts since the previous login only.
 printf 'login=%s\n' "$T0" > "$home/.bashbbs-seen"
@@ -81,13 +82,25 @@ check "later login: 1 new greeting on the Wall" grep -qx '  1 new greeting on th
 check "login: nothing moved or marked read (same files and sizes)" eq "$(snapshot)" "$before"
 check "login: unread stays 2 in new/" eq "$(ls "$home/Maildir/new" | wc -l)" 2
 check "login: baseline is now this login" test "$(sed -n 's/^login=//p' "$home/.bashbbs-seen")" -gt "$T0"
+check "login: board floor set once from the previous login" eq "$(sed -n 's/^boardfloor=//p' "$home/.bashbbs-seen")" "$T0"
 
-# 3b. R) All read: boards= and wall= raise their own count's baseline and survive the login.
+# 3a. Unread posts stay new: the next login, nothing read, still counts the post.
+welcome "" "$root/third.txt"
+check "next login, nothing read: still 1 new post" grep -qx '  1 new post on Public boards' "$root/third.txt"
+check "next login: the wall count follows the login (0 new)" grep -qx '  0 new greetings on the Wall' "$root/third.txt"
+check "next login: board floor unchanged" eq "$(sed -n 's/^boardfloor=//p' "$home/.bashbbs-seen")" "$T0"
+
+# 3b. R) All read: boards= (from before boardfloor=) and wall= raise their own count's
+# baseline and survive the login; boards= seeds boardfloor= when it is later than the login.
 printf 'login=%s\nboards=%s\nwall=%s\n' "$T0" "$((T0 + 1000))" "$((T0 + 1000))" > "$home/.bashbbs-seen"
 welcome "" "$root/allread.txt"
 check "all read: 0 new posts" grep -qx '  0 new posts on Public boards' "$root/allread.txt"
 check "all read: 0 new greetings" grep -qx '  0 new greetings on the Wall' "$root/allread.txt"
 check "all read: boards= and wall= kept" eq "$(grep -c '^boards=\|^wall=' "$home/.bashbbs-seen")" 2
+check "all read: boards= seeds the board floor" eq "$(sed -n 's/^boardfloor=//p' "$home/.bashbbs-seen")" "$((T0 + 1000))"
+printf 'login=%s\nboardfloor=%s\n' "$((T0 + 1000))" "$T0" > "$home/.bashbbs-seen"
+welcome "" "$root/floor.txt"
+check "board floor older than the login: the post stays new" grep -qx '  1 new post on Public boards' "$root/floor.txt"
 
 # 4. Navigation keys: B, P, W, G and M/Enter (main menu). Anything else goes to main.
 printf 'login=%s\n' "$T0" > "$home/.bashbbs-seen"

@@ -6,7 +6,8 @@ needed. Upper and lower case keys both work.
   1 Boards   2 Wall   3 News   4 Fame & Glory   5 Mail
   6 My Account   7 Games   8 Files
 
-A * next to an item means something is new there since your last call.
+A * next to an item means something is new there. On the boards it stays
+until you have read the posts; elsewhere it means new since your last call.
 
 Keys that work in most places:
 - ?  Help for the screen you are on. It also points to this manual

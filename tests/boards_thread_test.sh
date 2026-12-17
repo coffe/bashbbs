@@ -222,7 +222,7 @@ mid() { sed -n 's/^Msgid: //p' "$1" | head -n 1; }
 mails() { ls "$root/mail" | wc -l; }
 lastmail() { ls -1 "$root/mail"/* | tail -n 1; }
 sleep 1.1; post general bbs-alice - "ursprung"; A=$P; AID=$(mid "$A")
-before=$(mails); sleep 0.1
+before=$(mails); sleep 1.1   # a reply in the same second could sort before its root
 body=$(printf 'rad%s\\n' 1 2 3 4 5 6 7 8 9 10 11 12)
 check "mail: bob replies to alice, post published" post general bbs-bob "$AID" "$body"
 check "mail: one mail sent" eq "$(( $(mails) - before ))" 1
@@ -230,7 +230,29 @@ m=$(lastmail)
 check "mail: recipient on the command line, sender bbs-bob" has "$m" '^ARGS: -i -f bbs-bob bbs-alice$'
 check "mail: headers From/To/Subject" bash -c "grep -q '^From: bob@' '$m' && grep -q '^To: alice@' '$m' && grep -q '^Subject: Reply on general: Tråd 1\$' '$m'"
 check "mail: first 10 lines of the reply, not the 11th" bash -c "grep -qx rad10 '$m' && ! grep -qx rad11 '$m'"
-check "mail: ends with the Read it line" has "$m" 'Read it: B) Boards .* general$'
+check "mail: ends with the Read it line" has "$m" 'Read it: press B to open the thread on general$'
+# The mail names the reply; B in the mail view opens it in its thread (lib/menu.sh mail_actions).
+RID=$(sed -n 's/^X-BBS-Msgid: //p' "$m"); R=$(ls "$root/boards/general"/*-"$RID".msg 2>/dev/null)
+check "mail: X-BBS-Board names the board" has "$m" '^X-BBS-Board: general$'
+check "mail: X-BBS-Msgid names the reply" bash -c '[[ -f $1 ]] && grep -qx "Parent: $2" "$1"' _ "$R" "$AID"
+# ma <keys> <mail>: mail_actions on the Inbox; thread_view is a stub that prints its arguments.
+# (Inside lib, $1 would be "eval": the paths go into the string; they hold no quotes.)
+ma() { printf '%s' "$1" | lib eval "set +u; thread_view() { echo \"TV \$1 \$2 \$TV_START\"; }; mail_actions Inbox '$2'" 2>>"$log"; }
+check "mail view: B) Thread offered" bash -c '[[ $1 == *"B) Thread"* ]]' _ "$(ma q "$m")"
+check "mail view: B opens the thread at the reply" bash -c '[[ $1 == *"TV general $2 $3"* ]]' _ "$(ma b "$m")" "$A" "$R"
+sleep 1.1; post general bbs-alice "$RID" "svar på svaret"; R2=$P; m2=$(lastmail)
+check "mail view: a reply to a reply opens at the thread's root" bash -c '[[ $1 == *"TV general $2 $3"* ]]' _ "$(ma b "$m2")" "$A" "$R2"
+sed '/^X-BBS-/d' "$m" > "$root/t/m-none"; sed 's/^X-BBS-Msgid: .*/X-BBS-Msgid: ..\/x/' "$m" > "$root/t/m-bad"
+check "mail view: no headers, no B" bash -c '[[ $1 != *"B) "* ]]' _ "$(ma q "$root/t/m-none")"
+check "mail view: bad Msgid, no B" bash -c '[[ $1 != *"B) "* ]]' _ "$(ma q "$root/t/m-bad")"
+chmod 0 "$R"
+check "mail view: unreadable post (left the private board), no B" bash -c '[[ $1 != *"B) "* ]]' _ "$(ma q "$m")"
+chmod 0644 "$R"
+# thread_view starts at TV_START, not at #1; post_actions is a stub that prints the post.
+tv() { lib eval "set +u; redraw() { :; }; post_actions() { echo \"PA \$2\"; return 0; }; TV_START='$1'; thread_view general '$A'" 2>>"$log" | grep '^PA '; }
+# No read mark yet, so without TV_START the thread opens at #1 (this run then saves one).
+check "thread view: without TV_START it opens at #1" eq "$(tv "")" "PA $A"
+check "thread view: opens at TV_START" eq "$(tv "$R")" "PA $R"
 b=$(mails); sleep 0.1
 check "no mail: alice replies to herself" post general bbs-alice "$AID" "själv"
 check "no mail: self-reply" eq "$(mails)" "$b"

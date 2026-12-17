@@ -19,6 +19,9 @@ outside (see below).
 - Sent: a copy of everything you sent is kept.
 - In an open message, S saves it to the Archive. O lists its web links,
   and R shows the one you pick as a QR code (as on the boards).
+- When someone replies to your post on a board you get a mail about it
+  (turn it off in My Account, Settings). B in that mail opens the thread
+  at the reply. Q takes you back to the mail.
 - /cancel stops at any prompt (in the editor: Ctrl-C, then A).
 
 Netmail: write to someone on fsxNet or another net of the Echo areas as
