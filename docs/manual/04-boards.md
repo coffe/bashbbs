@@ -70,6 +70,9 @@ ends with the net, for example Jane@fsx. Anyone can post and reply, up to 10
 posts a day; the echo shows how many you have left. Posts there cannot
 be edited once sent. To write privately
 to someone there, use M on their post (see Mail).
+Some BBS programs do not mark which post a reply answers. Such a reply
+joins the newest thread with the same subject (without Re:) from the last
+60 days.
 
 Some boards are read-only (for example automatic news). You can read them
 but only the system posts there. Talk about the news on a normal board.

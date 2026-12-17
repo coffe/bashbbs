@@ -392,6 +392,51 @@ check "nets: two nets in one zone are refused" refused "the same zone 21"
 sed -i 's/^hub 21:1\/101$/hub 1337:1\/100/' "$top/M/fido.d/tqwnet.conf"
 check "nets: a hub outside our zone is refused" refused "the hub must be in our zone"
 
+# --- threading by subject: a reply without a usable REPLY kludge joins the thread of its subject
+setup T 21:9/999 21:1/100 hostt
+tt() { mk pkt "$top/t$1.pkt" 21:1/100 secret "$2"; cp "$top/t$1.pkt" "$top/T/in/t$1.pkt"; old "$top/T/in/t$1.pkt"; run T toss; }
+tid() { grep -l "^Fido-Msgid: $1\$" "$top"/T/boards/fsx_gen/*.msg | xargs sed -n 's/^Msgid: //p'; }
+tpar() { grep -l "^Fido-Msgid: $1\$" "$top"/T/boards/fsx_gen/*.msg | xargs sed -n 's/^Parent: //p'; }
+tt 1 "FSX_GEN|Ann|Topic X|21:4/5 a1||root"
+tt 2 "FSX_GEN|Ben|Re: Topic X|21:4/6 b1||no reply kludge"
+tt 3 "FSX_GEN|Cy|RE: Re: topic x|21:4/7 c1|21:4/5 gone|reply to a post we never got"
+tt 4 "FSX_GEN|Di|Re: Something else|21:4/8 d1||no thread"
+tt 5 "FSX_GEN|Ann|Topic X|21:4/5 a2||same subject, new topic"
+t1=$(tid "21:4/5 a1"); t2=$(tid "21:4/6 b1")
+check "subject: Re: without REPLY gets the thread's Parent" test "$(tpar "21:4/6 b1")" = "$t1"
+check "subject: REPLY to a missing post falls back to the subject" bash -c 'p=$(sed -n "s/^Parent: //p" $(grep -l "^Fido-Msgid: 21:4/7 c1$" "$1"/*.msg)); [[ $p == "$2" || $p == "$3" ]]' _ "$top/T/boards/fsx_gen" "$t1" "$t2"
+check "subject: no match, no Parent" test -z "$(tpar "21:4/8 d1")"
+check "subject: a new post without Re: starts its own thread" test -z "$(tpar "21:4/5 a2")"
+
+# --- rethread: the same rule for echo posts already on disk
+setup R 21:9/999 21:1/100 hostr
+rb=$top/R/boards/fsx_gen
+rp() { # rp <epoch> <uuid> <author> <subject> [extra header lines]
+    printf 'Msgid: %s\nAuthor: %s\nNode: 21:4/5\nDate: 2027-01-15T10:00:00Z\nSubject: %s\n%b\nbody\n' "$2" "$3" "$4" "${5:-}" > "$rb/$1-$2.msg"; chmod 0644 "$rb/$1-$2.msg"; }
+r1=a0000000-0000-4000-8000-000000000001 r2=a0000000-0000-4000-8000-000000000002 r3=a0000000-0000-4000-8000-000000000003
+r4=a0000000-0000-4000-8000-000000000004 r5=a0000000-0000-4000-8000-000000000005 r6=a0000000-0000-4000-8000-000000000006
+rp 1800000000 $r1 "Ann@fsx" "Old topic"
+rp 1800000100 $r2 "Ben@fsx" "Re: Old topic"
+rp 1800000200 $r3 "Cy@fsx" "Re: Old topic" "Parent: ffffffff-0000-4000-8000-00000000dead\n"
+rp 1800000300 $r4 "bob" "Re: Old topic"
+rp 1800000400 $r5 "Di@fsx" "Re: Old topic" "Parent: $r1\n"
+rp 1810000000 $r6 "Ed@fsx" "Re: Old topic"
+rpar() { sed -n 's/^Parent: //p' "$rb"/*-"$1".msg; }
+rt() { BBS_ROOT=$top/R python3 -I "$fido" rethread "$@"; }
+before=$(cat "$rb"/*.msg | md5sum)
+dry=$(rt fsx_gen)
+check "rethread: dry run lists two posts" test "$(grep -c '^would set' <<<"$dry")" = 2
+check "rethread: dry run changes nothing" test "$(cat "$rb"/*.msg | md5sum)" = "$before"
+rt --write fsx_gen >/dev/null
+check "rethread: no Parent -> the thread" test "$(rpar $r2)" = "$r1"
+check "rethread: missing Parent -> newest earlier same subject" test "$(rpar $r3)" = "$r2"
+check "rethread: one Parent line, body kept, mode kept" bash -c 'test "$(grep -c "^Parent:" "$1")" = 1 && tail -1 "$1" | grep -qx body && test "$(stat -c %a "$1")" = 644' _ "$(ls "$rb"/*-$r3.msg)"
+check "rethread: a local post is left alone" test -z "$(rpar $r4)"
+check "rethread: a known Parent is left alone" test "$(rpar $r5)" = "$r1"
+check "rethread: beyond 60 days no thread" test -z "$(rpar $r6)"
+check "rethread: second run has nothing to do" test -z "$(rt --write fsx_gen)"
+check "rethread: a board that is no echo is refused" not rt plain
+
 # --- areafix: netmail to AreaFix at the hub, area lines and boards follow
 setup F 21:9/999 21:1/100 hostf
 printf 'areafixpw afpw\nsysop Kris\n' >> "$top/F/fido.conf"

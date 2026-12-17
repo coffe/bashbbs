@@ -12,6 +12,9 @@
                   next poll; the answer comes as netmail to the sysop. +TAG also adds the area
                   line and the board (lower-case tag, .fido), -TAG removes the area line and
                   makes the board read-only (posts stay)
+  bbs-fido rethread [--write] <board> ...
+                  echo replies on disk without a known parent get one by subject, as toss
+                  gives new ones (an echo reply without REPLY kludge); prints, writes with --write
 
 Hub limits (Clearing Houz, Deon, 2026-03-24): at most 5 connects per 60 minutes per IP address,
 at most 2 at once. Every connect counts, refused ones too, and on 2026-11-18 the hub already said
@@ -288,6 +291,51 @@ def find_local(bdir, msgid):
     return glob.glob(os.path.join(bdir, "*-%s.msg" % msgid))
 
 
+# An echo reply without a usable REPLY kludge is threaded by its subject: Renegade, Platinum
+# Xpress and Krystal send no REPLY, and a parent from before our subscription never arrives.
+RE_PREFIX = re.compile(r"^re(?:\^\d+|\[\d+\]|\(\d+\))?\s*:\s*", re.I)
+THREAD_DAYS = 60  # a same-subject post older than this does not take the reply
+
+
+def subject_base(s):
+    """(the subject without its Re: prefixes in lower case, whether it had one)"""
+    s, had = s.strip(), False
+    while True:
+        m = RE_PREFIX.match(s)
+        if not m:
+            return s.lower(), had
+        s, had = s[m.end():].lstrip(), True
+
+
+def file_key(name):
+    """Order of board files "<epoch>-<msgid>.msg": receive time, then name."""
+    try:
+        return int(name.split("-", 1)[0]), name
+    except ValueError:
+        return 0, name
+
+
+def parent_by_subject(d, subject, before):
+    """Msgid of the newest post in board dir <d> received before file key <before> and at most
+    THREAD_DAYS earlier, whose subject is the same without Re:. None if there is none."""
+    base = subject_base(subject)[0]
+    if not base:
+        return None
+    best = None
+    # shortcut: reads every header of the board per call; index once per run if boards reach thousands of posts
+    for p in os.listdir(d):
+        key = file_key(p)
+        if (not p.endswith(".msg") or p.startswith(".") or os.path.islink(os.path.join(d, p))
+                or key >= before or key[0] < before[0] - THREAD_DAYS * 86400):
+            continue
+        h = headers_of(os.path.join(d, p))
+        mid = h.get("Msgid", "")
+        if (UUID_RE.match(mid) and "Deleted" not in h and subject_base(h.get("Subject", ""))[0] == base
+                and (best is None or key > best[0])):
+            best = (key, mid)
+    return best and best[1]
+
+
 def board_ok(board):
     d = os.path.join(ROOT, "boards", board)
     if os.path.islink(d) or not os.path.isdir(d) or not os.path.isfile(os.path.join(ROOT, "meta", board + ".fido")):
@@ -549,6 +597,8 @@ def toss_msg(conf, date, frm, subj, text, porig, to, mhdr):
                             parent = mid
         except ValueError:
             pass
+    if (not parent or not find_local(d, parent)) and (reply or subject_base(subj_s)[1]):
+        parent = parent_by_subject(d, subj_s, (int(time.time()) + 1, "")) or parent
     node = porig
     try:  # without an Origin line the MSGID address beats the packet's, which is the hub
         node = fmt_addr(parse_addr(msgid.split(" ")[0]))
@@ -729,12 +779,17 @@ def packet_header(conf):
             + struct.pack("<HHHH", our[0], hub[0], our[3], hub[3]) + b"\0" * 4)
 
 
-def rewrite_marked(path, value):
+def rewrite_header(path, key, value):
+    """Set header <key> of a board file to <value>, last among the headers; mode and owner stay."""
     st = os.stat(path)
     with open(path, "rb") as f:
         raw = f.read()
     i = raw.find(b"\n\n")
-    new = raw[:i + 1] + b"Fido-Msgid: " + value.encode("latin-1", "replace") + b"\n" + raw[i + 1:] if i >= 0 else raw
+    if i < 0:
+        return
+    k = key.encode() + b": "
+    head = [ln for ln in raw[:i].split(b"\n") if not ln.startswith(k)]
+    new = b"\n".join(head + [k + value.encode("latin-1", "replace")]) + raw[i:]
     tmp = os.path.join(os.path.dirname(path), ".tmp.fido-%s" % uuid.uuid4())
     with open(tmp, "wb") as f:
         f.write(new)
@@ -823,7 +878,7 @@ def scan_out(conf, todo):
             os.replace(p, os.path.join(STATE, "netmail", "sent", os.path.basename(p)))
             log("netmail %s -> %s@%s" % (h.get("Author", ""), h.get("To-Name", ""), h.get("To-Addr", "")))
         else:
-            rewrite_marked(p, "%s %s" % (conf["address"], u[:8]))
+            rewrite_header(p, "Fido-Msgid", "%s %s" % (conf["address"], u[:8]))
     log("scan: %d messages -> %s" % (len(todo), os.path.basename(out)))
 
 
@@ -1035,7 +1090,45 @@ def cmd_areafix(nets, args):
           " The answer comes as netmail to the sysop." % fmt_addr(conf["hubaddr"]))
 
 
+def cmd_rethread(nets, args):
+    """Parent by subject for echo posts already on disk, as toss now sets it. Prints the
+    changes; writes them only with --write."""
+    write = "--write" in args
+    boards = [a for a in args if a != "--write"]
+    echoes = {b for c in nets for b in c["area"].values()}
+    for board in boards:
+        d = board_ok(board) if BOARD.match(board) and board in echoes else None
+        if not d:
+            raise SystemExit("rethread: %s is no echo board" % board)
+        names = sorted((p for p in os.listdir(d) if p.endswith(".msg") and not p.startswith(".")
+                        and not os.path.islink(os.path.join(d, p))), key=file_key)
+        heads = {p: headers_of(os.path.join(d, p)) for p in names}
+        ids = {h.get("Msgid", "") for h in heads.values()}
+        for p in names:
+            h = heads[p]
+            par = h.get("Parent", "")
+            # only tossed posts: local ones always have their Parent, and scan must not see a change
+            if "@" not in h.get("Author", "") or "Deleted" in h or (par and par in ids):
+                continue
+            if not (par or subject_base(h.get("Subject", ""))[1]):
+                continue
+            new = parent_by_subject(d, h.get("Subject", ""), file_key(p))
+            if not new:
+                continue
+            print("%s %s/%s: %s -> %s  %s" % ("set" if write else "would set", board, p, par or "-", new,
+                                               h.get("Subject", "")))
+            if write:
+                rewrite_header(os.path.join(d, p), "Parent", new)
+                log("rethread: %s %s Parent %s" % (board, p, new))
+
+
 def main(argv):
+    if len(argv) > 2 and argv[1] == "rethread":
+        os.makedirs(STATE, exist_ok=True)
+        lock = open(os.path.join(STATE, ".lock"), "w")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        cmd_rethread(load_nets(), argv[2:])
+        return 0
     if len(argv) > 2 and argv[1] == "areafix":
         os.makedirs(STATE, exist_ok=True)
         if not feature_on():
@@ -1045,7 +1138,8 @@ def main(argv):
         cmd_areafix(load_nets(), argv[2:])
         return 0
     if len(argv) != 2 or argv[1] not in ("toss", "scan", "poll"):
-        print("usage: bbs-fido toss|scan|poll|areafix [<domain>] +TAG|-TAG|%LIST ...", file=sys.stderr)
+        print("usage: bbs-fido toss|scan|poll|areafix [<domain>] +TAG|-TAG|%LIST ...|rethread [--write] <board> ...",
+              file=sys.stderr)
         return 2
     for d in ("done", "bad", "out"):
         os.makedirs(os.path.join(STATE, d), exist_ok=True)
