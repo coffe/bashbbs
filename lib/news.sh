@@ -186,7 +186,7 @@ news_pack() {
 }
 
 # Read one key into KEY: an upper-case character, SPACE, ENTER, PGUP, PGDN,
-# EOF, or empty for anything unknown. Arrow up/down map to K/J.
+# LEFT, RIGHT, EOF, or empty for anything unknown. Arrow up/down map to K/J.
 news_getkey() {
     local c ch seq n=0
     KEY=
@@ -207,6 +207,8 @@ news_getkey() {
             case $seq in
                 '[A' | OA) KEY=K ;;
                 '[B' | OB) KEY=J ;;
+                '[C' | OC) KEY=RIGHT ;;
+                '[D' | OD) KEY=LEFT ;;
                 '[5~') KEY=PGUP ;;
                 '[6~') KEY=PGDN ;;
             esac
@@ -804,9 +806,10 @@ news_load_article() {
 }
 
 # news_read CTXNAME POSITION: read the articles of a context.
-# J/K next and previous article, Space/PgDn scroll and, at the end of an
+# J/K next and previous article, Space/PgDn/Right scroll and, at the end of an
 # article, go on to the next one (on the last article they stay), PgUp scrolls
-# back, O shows the link, Q returns. NEWS_POS holds the last position on return.
+# back, Left too and on the first page goes to the previous article, O shows the
+# link, Q returns. NEWS_POS holds the last position on return.
 news_read() {
     local -n _rctx=$1
     local pos=${2:-0} total=${#_rctx[@]} cur=-1 off=0
@@ -855,7 +858,7 @@ news_read() {
             Q | EOF) return 0 ;;
             J) (( pos + 1 < total )) && pos=$((pos + 1)) ;;
             K) (( pos > 0 )) && pos=$((pos - 1)) ;;
-            SPACE | PGDN)
+            SPACE | PGDN | RIGHT)
                 if (( off >= maxoff )); then
                     (( pos + 1 < total )) && pos=$((pos + 1))
                 else
@@ -863,6 +866,13 @@ news_read() {
                 fi
                 ;;
             PGUP) off=$((off - step)); (( off >= 0 )) || off=0 ;;
+            LEFT)
+                if (( off > 0 )); then
+                    off=$((off - step)); (( off >= 0 )) || off=0
+                else
+                    (( pos > 0 )) && pos=$((pos - 1))
+                fi
+                ;;
             O) news_show_link "${_rctx[pos]}" ;;
             B) valid_user "${me-}" && news_share_board "${_rctx[pos]}" ;;
             M) valid_user "${me-}" && news_share_mail "${_rctx[pos]}" ;;

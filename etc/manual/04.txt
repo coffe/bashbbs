@@ -34,6 +34,8 @@ Reading and writing:
   answers between the lines. Without a terminal, end the text with a single .
 - You can edit and delete your own posts. Sysops and the owner of a private
   board can also delete a post with every reply below it (type THREAD).
+- Inside a thread, Space or the right arrow shows the next post, P or the
+  left arrow the previous one.
 - # jumps to a post by its number inside a thread.
 - O lists the web links in a post (shown only when it has some). Pick
   one to see it in full; R then shows it as a QR code for your phone.

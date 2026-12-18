@@ -293,6 +293,17 @@ check(ok, "A: PgDn at the end of an article goes to the next article", t.screen[
 m = re.search(r"Article 3 of 10(?:  -  Page (\d+) of (\d+))?", t.screen)
 check(m is not None and m.group(1) in (None, "1"), "A: the next article starts at its first page", t.screen[-160:])
 check("[Space] Read on" in t.screen, "A: footer says 'Read on' for Space")
+# Arrows: Left on page 1 goes to the previous article (at its first page), Right pages on
+# and at the end goes to the next article, Left pages back.
+RIGHT, LEFT = "\x1b[C", "\x1b[D"
+ok = t.send(LEFT, "Article 2 of 10  -  Page 1 of %d" % n2)
+check(ok, "A: Left on page 1 opens the previous article at its first page", t.screen[-160:])
+ok = t.send(RIGHT, "Page 2 of %d" % n2)
+check(ok and "Article 2 of 10" in t.screen, "A: Right goes to the next page", t.screen[-160:])
+ok = t.send(LEFT, "Page 1 of %d" % n2)
+check(ok and "Article 2 of 10" in t.screen, "A: Left goes back a page in the same article", t.screen[-160:])
+ok = t.send(RIGHT * n2, "Article 3 of 10")
+check(ok, "A: Right at the end of an article goes to the next article", t.screen[-160:])
 ok = t.send("K", "Article 2 of 10")
 t.send(PGDN * (n2 - 1), "Page %d of %d" % (n2, n2))
 check("Article 2 of 10" in t.screen and "Page %d of %d" % (n2, n2) in t.screen, "A: back on article 2 and scrolled to its end")

@@ -380,9 +380,11 @@ rline() {
 
 # One key, no draining, so keys typed on purpose a moment ago are not lost.
 # read_key_raw [timeout]: returns read's status, 1 at end of input, >128 after the timeout.
+# A plain arrow key (ESC [ A..D or ESC O A..D) also sets MARROW to its letter.
 read_key_raw() {
-    local c o
+    local c o s=
     MKEY= MESC=
+    MARROW=
     IFS= read -rsn1 ${1:+-t "$1"} c || return
     if [[ $c == $'\e' ]]; then
         MESC=1  # MKEY is empty for this and for Enter; MESC=2 for a whole sequence
@@ -391,9 +393,11 @@ read_key_raw() {
         if IFS= read -rsn1 -t 0.2 c && [[ $c == '[' || $c == O ]]; then
             MESC=2
             while IFS= read -rsn1 -t 0.2 c; do
+                s+=$c
                 printf -v o '%d' "'$c" 2>/dev/null || break
                 (( o >= 64 && o <= 126 )) && break
             done
+            [[ $s == [ABCD] ]] && MARROW=$s
         fi
         return 0
     fi
@@ -464,14 +468,18 @@ show_help() { # show_help <text, lines separated by newlines>
 
 # Wait for one menu key. Letters match in both cases. ? (help) always works; B M P W G
 # (jump) work on a top-level screen only; <chars> adds this screen's keys. Enter, arrows and other keys are
-# ignored without redrawing. ? shows the help and returns with MKEY set to ?, so
+# ignored without redrawing, except Right and Left when <chars> holds RIGHT or LEFT (MKEY is then that word). ? shows the help and returns with MKEY set to ?, so
 # the screen redraws. A fourth argument "local" turns the jump keys off (an open post
 # or message, a folder, a question in the middle of a task); they are then ignored. Does not drain: the caller's screen did that before drawing
 # (redraw). Returns 1 at end of input.
 menu_key() { # menu_key <prompt> <chars> <help text> [local]
     printf '%s' "$1"
     while read_key_raw; do
-        [[ -n $MKEY ]] || continue
+        if [[ -z $MKEY ]]; then
+            case $MARROW in C) MKEY=RIGHT ;; D) MKEY=LEFT ;; *) continue ;; esac
+            [[ ${2:-} == *"$MKEY"* ]] && return 0
+            MKEY=; continue
+        fi
         case $MKEY in
             '?') [[ -n ${3:-} ]] && show_help "$3"; [[ -n ${3:-} ]] && return 0 ;;
             [BbMmPpWwGg]) [[ ${4:-} == local ]] || return 0 ;;&
@@ -2107,12 +2115,12 @@ post_hdr() {
 
 # Commands under an open post. Deleted posts and read-only boards have none.
 # Edit is for the author. Delete is for the author, the board owner and sysops.
-# Space (next) and P (previous) move inside the thread; # and a number jump to that post
+# Space or Right (next) and P or Left (previous) move inside the thread; # and a number jump to that post
 # ($n, the thread's post count, is a local of _thread_view; the number goes in TV_GOTO).
 # Returns 0 for back to the list, 1 at end of input, 2 to redraw the post, 3 next, 4 previous,
 # 5 go to post TV_GOTO.
 post_actions() { # post_actions <board> <file>
-    local board=$1 f=$2 cmds="" keys="Qq Pp" hint="Space: next  P: previous
+    local board=$1 f=$2 cmds="" keys="Qq Pp RIGHT LEFT" hint="Space/Right: next  P/Left: previous
 "
     local author
     hdr_read "$f"
@@ -2163,7 +2171,7 @@ post_actions() { # post_actions <board> <file>
     # Two lines: the full line does not fit in 40 columns.
     # Both lines are built first and written at once (a test harness reacts to "Prev").
     local l1="[Space] Next  P) Prev" l2="${cmds:+$cmds  }Q) Back"
-    if (( n > 1 )); then l1+="  #) Go to"; keys+='#'; hint="Space: next  P: previous  #: go to post
+    if (( n > 1 )); then l1+="  #) Go to"; keys+='#'; hint="Space/Right: next  P/Left: previous  #: go to post
 ${hint#*$'\n'}"; fi
     if (( COLOR )); then
         keyline_to l1 "$l1"; l1=${l1/'[Space]'/"${C_KEY}[Space]${C_RST}"}; keyline_to l2 "$l2"
@@ -2176,8 +2184,8 @@ ${hint#*$'\n'}"; fi
     menu_key "> " "$keys" "$hint" local || return 1
     case $MKEY in
         '?') return 2 ;;
-        ' ') return 3 ;;
-        [Pp]) return 4 ;;
+        ' '|RIGHT) return 3 ;;
+        [Pp]|LEFT) return 4 ;;
         '#') printf '#'
              read_key_raw || return 1
              [[ $MKEY == [1-9] ]] && read_num "$n" || return 2
@@ -3543,7 +3551,7 @@ mail_open() { # mail_open <folder> <file>
 
 # Commands under a message. Inbox: reply and delete. Sent: delete the own copy. Trash: none.
 # R is Reply and D is Delete, the same keys as on the boards. With <n> (a thread of n
-# mails) Space/N, P and # move inside the thread.
+# mails) Space/N/Right, P/Left and # move inside the thread.
 # Returns 0 for back to the list, 1 at end of input, 2 to redraw, 3 next, 4 previous,
 # 5 go to mail TV_GOTO, 6 after reply, archive or delete (the list must be rebuilt).
 mail_actions() { # mail_actions <folder> <file> [n]
@@ -3592,8 +3600,8 @@ X: export thread  Q: back"
 O: links and QR codes  Q: back"
     fi
     if (( n > 1 )); then
-        keys+="Nn Pp#"
-        hint="Space: next  P: previous  #: go to mail
+        keys+="Nn Pp# RIGHT LEFT"
+        hint="Space/Right: next  P/Left: previous  #: go to mail
 $hint"
         local l1="[Space] Next  P) Prev  #) Go to"
         (( COLOR )) && l1=$(keyline "$l1" | sed -E "s/\[Space\]/${C_KEY}[Space]${C_RST}/")
@@ -3615,8 +3623,8 @@ $hint"
     menu_key "> " "$keys" "$hint" local || return 1
     case $MKEY in
         '?') return 2 ;;
-        ' '|[Nn]) return 3 ;;
-        [Pp]) return 4 ;;
+        ' '|[Nn]|RIGHT) return 3 ;;
+        [Pp]|LEFT) return 4 ;;
         '#') printf '#'
              read_key_raw || return 1
              [[ $MKEY == [1-9] ]] && read_num "$n" || return 2

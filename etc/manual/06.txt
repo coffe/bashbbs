@@ -4,6 +4,9 @@ sorted into groups. It is read-only: you cannot post here.
 
 - Pick a group, then an article.
 - Articles are shown in full text where possible, with the link at the top.
+- Space or the right arrow shows the next page, and at the end the next
+  article. The left arrow goes back a page, and on the first page to the
+  previous article. J and K jump to the next or previous article.
 - The group list shows how many articles are new and how many there are in
   all. The main menu shows "(N new)" next to News.
 - New articles have a yellow * in the list and "(new)" after the headline.

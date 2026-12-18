@@ -5,8 +5,8 @@ outside (see below).
 
 - The main menu shows how many unread messages you have, e.g. (2 unread).
 - Inbox: one line per conversation, newest first, with your own replies
-  inside it. Open it with its number, then Space for the next message, P
-  for the previous, # to jump.
+  inside it. Open it with its number, then Space (or the right arrow) for
+  the next message, P (or the left arrow) for the previous, # to jump.
 - Write: type the user's name (for example kitty), a subject, then the
   text in the same full-screen editor as on the boards (chapter 4): a line
   with only a single . saves, Ctrl-C or Esc opens a menu with Abort.

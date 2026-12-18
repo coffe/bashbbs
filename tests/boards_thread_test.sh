@@ -103,6 +103,11 @@ check "thread: #2/3 replies to #1, #3/3 replies to #2" bash -c "grep -q '#2/3.*r
 check "thread: P goes back" eq "$(grep -c '^#2/3' <<<"$v2")" 2
 check "thread: Space after the last post returns to the list" eq "$(grep -c '^  1) ' <<<"$v2")$(grep -c DONE <<<"$v2")" 21
 check "thread: key line" has "$out/v2.txt" '^R) Reply  Q) Back'
+# The same walk with the arrow keys: Right as Space, Left as P.
+run_list "$out/v2a.txt" 80 $((T0 + 45)) 0 --step 'Q) Back=>4' --step 'Prev=>\x1b[C' --step 'Prev=>\x1b[C' --step 'Prev=>\x1b[D' --step 'Prev=>\x1b[C' --step 'Prev=>\x1b[C' --step 'New post=>q'
+v2a=$(tr -d '\r' < "$out/v2a.txt")
+check "thread: Left goes back" eq "$(grep -c '^#2/3' <<<"$v2a")" 2
+check "thread: Right after the last post returns to the list" eq "$(grep -c '^  1) ' <<<"$v2a")$(grep -c DONE <<<"$v2a")" 21
 # # and a number jump to that post; a number out of range only redraws.
 run_list "$out/g1.txt" 80 "" 0 --step 'Q) Back=>4' --step 'Go to=>#3' --step 'Go to=>#1' --step 'Go to=>#9' --step 'Go to=>q' --step 'New post=>q'
 g1=$(tr -d '\r' < "$out/g1.txt")

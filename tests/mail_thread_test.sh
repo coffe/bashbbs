@@ -1,6 +1,6 @@
 #!/bin/bash
 # Threaded Inbox: one row per thread (Sent replies, fido X-Fido-Reply, subject fallback), newest
-# first, * for unread, dates, thread view keys (Space/N/P/#), "you (sent)" without R, new -> cur,
+# first, * for unread, dates, thread view keys (Space/N/P/#, Right/Left), "you (sent)" without R, new -> cur,
 # A/D back to the list, no ESC from a subject. Temporary BBS_ROOT and HOME; keys go through a fifo.
 # Usage: tests/mail_thread_test.sh [logfile]
 set -u
@@ -89,6 +89,10 @@ mark; keys ' '
 check "thread: Space is next"   seen '#2/3 +you \(sent\)'
 mark; keys '#'; keys 3; keys $'\n'
 check "thread: # goes to #3"    seen '#3/3 +kitty'
+mark; keys $'\e[D'
+check "thread: Left is previous" seen '#2/3 +you \(sent\)'
+mark; keys $'\e[C'
+check "thread: Right is next"   seen '#3/3 +kitty'
 mark; keys n
 check "thread: N at the last mail goes to the list" seen '5\) +'"$(md 1700000300)"' +kitty +Middag\? +\(3\)'
 check "list: * cleared"         unseen '5\) \*'
