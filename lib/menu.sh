@@ -620,7 +620,8 @@ Q: back" local || return
     done
 }
 
-# Show one chapter, a screenful at a time. Space: more. Q: back to the manual page.
+# Show one chapter, a screenful at a time. Space/Right: next page, Left: previous page.
+# Q: back to the manual page.
 manual_chapter() { # manual_chapter <number>
     local f lines rows per pos=0 total
     f="$BBS_ROOT/etc/manual/$(printf '%02d' "$1").txt"
@@ -633,18 +634,21 @@ manual_chapter() { # manual_chapter <number>
         redraw
         local_header "Chapter $1 - $(manual_title "$1")" "[Q] Back"
         printf '%s\n' "${lines[@]:pos:per}"
-        pos=$(( pos + per ))
         echo
-        if (( pos < total )); then
+        if (( pos + per < total )); then
             keyline "Space) More   Q) Back"
-            menu_key "> " "Qq " "Space: next page
+            menu_key "> " "Qq RIGHT LEFT" "Space/Right: next page  Left: previous page
 Q: back to the manual" local || return
-            [[ $MKEY == [Qq] ]] && return
         else
             keyline "Q) Back"
-            menu_key "> " "Qq" "Q: back to the manual" local || return
-            return
+            menu_key "> " "Qq LEFT" "Left: previous page
+Q: back to the manual" local || return
         fi
+        case $MKEY in
+            [Qq]) return ;;
+            ' ' | RIGHT) pos=$(( pos + per )) ;;
+            LEFT) (( pos > 0 )) && pos=$(( pos - per )) ;;
+        esac
     done
 }
 

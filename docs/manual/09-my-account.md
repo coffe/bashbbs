@@ -25,3 +25,5 @@ not lock yourself out. If you do get locked out, write to the sysop from
 another key or through the contact given on the web page.
 
   4 Manual    This manual. Also linked from the ? help and the welcome mail.
+              Space or the right arrow shows the next page of a chapter,
+              the left arrow the previous one.

@@ -1,6 +1,7 @@
 #!/bin/bash
 # The two-page Manual under My Account: every chapter opens and shows its text, keys
-# 1-9 on page 1 and 1-6 on page 2, N / Q navigation, Q returns to the right page,
+# 1-9 on page 1 and 1-6 on page 2, N / Q navigation, Space/Left/Right paging in a chapter,
+# Q returns to the right page,
 # chapter texts are in sync with docs/manual and fit 78 columns.
 # Usage: tests/manual_test.sh [logfile]
 set -u
@@ -23,6 +24,7 @@ drive() { local o=$1 code=$2; shift 2; local -a st=(); local s
         env BBS_ROOT="$root" HOME="$home" BASHBBS_TEST=1 BASHBBS_TEST_ID=bbs-alice TERM=dumb BASHBBS_COLOR=0 \
         bash -c "source $menu; me=bbs-alice; $code; echo DONE" 2>>"$log"; }
 has() { grep -q -- "$2" "$1"; }
+eq() { [[ $1 == "$2" ]] || { printf 'got: %q\nwant: %q\n' "$1" "$2"; return 1; }; }
 
 # generated texts are up to date and short enough
 check "etc/manual is in sync with docs/manual" bash -c "cd '$here' && python3 docs/build-manual.py && git diff --quiet --no-index /dev/null /dev/null; ls etc/manual/*.txt | wc -l | grep -qx 15"
@@ -51,6 +53,10 @@ done
 drive "$out/pg.txt" manual_menu "N) Next page=>n" "Q) Back to page 1=>7q" "Next page   Q) Back=>q"
 check "page 2 lists '1) Chapter 10 - Games' ... '6) Chapter 15'" bash -c "grep -q '^1) Chapter 10 - Games' '$out/pg.txt' && grep -q '^6) Chapter 15 - ' '$out/pg.txt'"
 check "page 2 has no key 7 (ignored)" has "$out/pg.txt" DONE
+# paging inside a chapter: Space next page, Left back, Right forward again, Q out
+drive "$out/pp.txt" manual_menu "Next page   Q) Back=>4" "More   Q) Back=>\x20" "Q) Back=>\x1b[D" "More   Q) Back=>\x1b[C" "Q) Back=>q" "Next page   Q) Back=>q"
+p1=$(sed -n 2p "$root/etc/manual/04.txt" | head -c 40); p2=$(sed -n 19p "$root/etc/manual/04.txt" | head -c 40)
+check "chapter paging: Left shows page 1 again, Right page 2 again" eq "$(grep -cF -- "$p1" "$out/pp.txt") $(grep -cF -- "$p2" "$out/pp.txt") $(grep -c DONE "$out/pp.txt")" "2 2 1"
 # My Account item 4 and the ? help
 drive "$out/ma.txt" my_account "4) Manual=>4" "Next page   Q) Back=>q" "Q) Back=>q"
 check "My Account lists 4) Manual and opens it" bash -c "grep -q '^4) Manual' '$out/ma.txt' && grep -q '== Manual ==' '$out/ma.txt' && grep -q DONE '$out/ma.txt'"
